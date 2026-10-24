@@ -213,7 +213,7 @@ export interface Session {
   // Purely visual — no effect on sorting/focus/logic. Persisted so it survives
   // restart; auto-cleared when the underlying status changes color (setStatus).
   todo: boolean
-  // Cosmetic "out of the way" flag: the row drops into its card's foldable
+  // Cosmetic "out of the way" flag: the row drops into its worktree's foldable
   // archive section and its dot is drawn as a ring rather than a disc. Purely
   // visual, like todo — the session keeps running, keeps its status, its TODO
   // flag and its notes, and is focused, renamed and closed exactly as before.
@@ -251,16 +251,17 @@ export function toggleCollapsed(groupKey: string): void {
   else collapsedGroups[groupKey] = true
 }
 
-// Which cards have their archive section unfolded, keyed the same way. Note the
+// Which archive sections are unfolded, keyed by cwd — an archive belongs to a
+// worktree (2026-10-21), and a plain folder's group key IS its cwd. Note the
 // INVERTED sense against collapsedGroups above: that one stores collapsed keys
 // (absent = expanded), this one stores expanded keys (absent = FOLDED). The
 // point of archiving a row is to get it out of the way, so a section that
 // opened itself on the first archive would undo the feature. Persisted.
 export const expandedArchives = $state<Record<string, boolean>>({})
 
-export function toggleArchive(groupKey: string): void {
-  if (expandedArchives[groupKey]) delete expandedArchives[groupKey]
-  else expandedArchives[groupKey] = true
+export function toggleArchive(cwd: string): void {
+  if (expandedArchives[cwd]) delete expandedArchives[cwd]
+  else expandedArchives[cwd] = true
 }
 
 // Per-pane text zoom: Ctrl+wheel over the tower, the terminal, the preview,
@@ -749,9 +750,8 @@ export function toggleTodo(key: number): void {
 // end: archiving goes to the TOP of the card's archive (what you just filed is
 // what you might undo), unarchiving to the BOTTOM of the live list (a row
 // coming back is the oldest one, not ahead of sessions you have been driving).
-// A card's archive spans every cwd in its group (a repo's worktrees share
-// one), so the archive end is measured against the group; the live list a row
-// returns to is its own directory's, which is where it is drawn.
+// Both lists are the row's own directory's: a worktree has its own archive
+// (2026-10-21), drawn under its live rows, so both ends are measured by cwd.
 export function setArchived(key: number, archived: boolean): void {
   const from = sessions.findIndex((s) => s.key === key)
   const session = sessions[from]
@@ -765,8 +765,7 @@ export function setArchived(key: number, archived: boolean): void {
 }
 
 function topOfArchive(session: Session): number | null {
-  const groupKey = groupKeyOf(session.cwd)
-  const at = sessions.findIndex((s) => s.archived && groupKeyOf(s.cwd) === groupKey)
+  const at = sessions.findIndex((s) => s.archived && s.cwd === session.cwd)
   return at === -1 ? null : at
 }
 
@@ -1238,24 +1237,22 @@ export function moveGroup(fromKey: string, beforeKey: string): void {
 
 // Drop one session row on another. A session's DIRECTORY is a fact of the
 // running process and never changes here; what the drop can change is which of
-// the card's two sections the row is in — landing on a row across the archive
-// divider hands it the target's `archived` flag on the way past, which is how
-// a drag archives (setArchived is the same move from the context menu, minus
-// the chosen position).
+// its worktree's two sections the row is in — landing on a row across the
+// archive divider hands it the target's `archived` flag on the way past, which
+// is how a drag archives (setArchived is the same move from the context menu,
+// minus the chosen position).
 //
-// Hence the two guards. Both rows must belong to the same CARD, because that
-// is as far as a drag reaches. And a LIVE target must additionally share the
-// cwd: live rows are drawn per branch, so a row from another worktree would
-// vanish back into its own list at a position nobody chose. The archive is one
-// flat list per card, so any row of the card can land anywhere in it.
+// Hence the one guard: both rows must share the cwd. Live rows and archived
+// rows alike are drawn per worktree (2026-10-21), so a row dropped on another
+// worktree's row would vanish back into its own lists at a position nobody
+// chose.
 export function moveSession(key: number, beforeKey: number): void {
   if (key === beforeKey) return
   const from = sessions.findIndex((s) => s.key === key)
   const to = sessions.findIndex((s) => s.key === beforeKey)
   if (from === -1 || to === -1) return
   const target = sessions[to]
-  if (groupKeyOf(sessions[from].cwd) !== groupKeyOf(target.cwd)) return
-  if (!target.archived && sessions[from].cwd !== target.cwd) return
+  if (sessions[from].cwd !== target.cwd) return
   const [session] = sessions.splice(from, 1)
   session.archived = target.archived
   sessions.splice(
@@ -1399,10 +1396,10 @@ export function snapshotState(): PersistedState {
     collapsed: Object.keys(collapsedGroups).filter(
       (key) => collapsedGroups[key] && alive.some((s) => groupKeyOf(s.cwd) === key)
     ),
-    // Same rule for the archive sections' fold state — keys whose card is gone
-    // are dropped rather than accumulating in the file.
+    // Same rule for the archive sections' fold state — keyed by cwd, so keys
+    // whose worktree is gone are dropped rather than accumulating in the file.
     expandedArchives: Object.keys(expandedArchives).filter(
-      (key) => expandedArchives[key] && alive.some((s) => groupKeyOf(s.cwd) === key)
+      (key) => expandedArchives[key] && alive.some((s) => s.cwd === key)
     ),
     recentDirs: [...recentDirs],
     // Only the panes the user actually resized — a file full of zeroes says

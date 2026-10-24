@@ -704,7 +704,7 @@ describe('archive flag', () => {
 
   // Placement, revised 2026-09-09: the flag alone left the row at its old
   // index, which is somewhere in the MIDDLE of the list it just joined.
-  it('archives to the TOP of the card archive and unarchives to the BOTTOM of the live list', () => {
+  it('archives to the TOP of the archive and unarchives to the BOTTOM of the live list', () => {
     sessions.push(
       fakeSession({ key: 1 }),
       fakeSession({ key: 2 }),
@@ -730,10 +730,11 @@ describe('archive flag', () => {
     expect(sessions.map((s) => s.key)).toEqual([1, 2])
   })
 
-  // A card's archive spans every cwd of its group (a repo's worktrees), while
-  // the live list a row returns to is its own directory's. Forward slashes so
-  // the paths stay readable; groupKeyOf reads gitInfo, not the separator.
-  it('measures the archive against the whole group, the live list against the cwd', () => {
+  // The archive belongs to the worktree (2026-10-21), not the card: both ends
+  // are measured against the row's own cwd, even inside one repo. Forward
+  // slashes so the paths stay readable; groupKeyOf reads gitInfo, not the
+  // separator.
+  it('measures both ends against the cwd, not the repo', () => {
     gitInfo['D:/r/main'] = repo('D:/r', 'main')
     gitInfo['D:/r/wt'] = repo('D:/r', 'wt')
     sessions.push(
@@ -742,21 +743,22 @@ describe('archive flag', () => {
       fakeSession({ key: 3, cwd: 'D:/r/wt' }),
       fakeSession({ key: 4, cwd: 'D:/r/wt', archived: true })
     )
-    // key 2 is a main-worktree row: it files ahead of key 4, an archived row of
-    // ANOTHER worktree, because the two share the card's one archive.
+    // key 2 is a main-worktree row and main has no archive yet. Key 4 is an
+    // archived row of ANOTHER worktree, so it is not a near end to travel to —
+    // under the per-card archive, key 2 used to file in ahead of it.
     setArchived(2, true)
-    expect(sessions.map((s) => s.key)).toEqual([1, 3, 2, 4])
+    expect(sessions.map((s) => s.key)).toEqual([1, 2, 3, 4])
     // key 4 comes back behind key 3 — the bottom of the wt live list — rather
-    // than behind key 2, which is a live row of the group but a different cwd.
+    // than behind key 1, which is a live row of the repo but a different cwd.
     setArchived(4, false)
-    expect(sessions.map((s) => s.key)).toEqual([1, 3, 4, 2])
+    expect(sessions.map((s) => s.key)).toEqual([1, 2, 3, 4])
     delete gitInfo['D:/r/main']
     delete gitInfo['D:/r/wt']
   })
 })
 
 // Dropping one session row on another (the tower's session drag). Ordering is
-// the old job; crossing the card's archive divider is the new one — the row
+// the old job; crossing the worktree's archive divider is the new one — the row
 // takes the target's archived flag on the way past.
 describe('moveSession', () => {
   it('reorders within one directory', () => {
@@ -791,9 +793,9 @@ describe('moveSession', () => {
     expect(sessions[0].archived).toBe(false)
   })
 
-  // The card's archive is one flat list over every worktree, so any row of the
-  // card can land in it; the live lists are per branch, so they can't mix.
-  it('takes any row of the card into the archive, but only its own into a live list', () => {
+  // Live and archived lists are both per worktree (2026-10-21), so a row of
+  // one worktree can land in neither list of another, even in the same repo.
+  it("refuses another worktree's rows, live or archived", () => {
     gitInfo['D:/r/main'] = repo('D:/r', 'main')
     gitInfo['D:/r/wt'] = repo('D:/r', 'wt')
     sessions.push(
@@ -802,10 +804,9 @@ describe('moveSession', () => {
       fakeSession({ key: 3, cwd: 'D:/r/wt', archived: true })
     )
     moveSession(1, 2) // live target, another worktree — refused
+    moveSession(1, 3) // archived target, another worktree — refused too
     expect(sessions.map((s) => s.key)).toEqual([1, 2, 3])
-    moveSession(1, 3) // archived target, another worktree — allowed
-    expect(sessions.map((s) => s.key)).toEqual([2, 1, 3])
-    expect(sessions[1].archived).toBe(true)
+    expect(sessions[0].archived).toBe(false)
     delete gitInfo['D:/r/main']
     delete gitInfo['D:/r/wt']
   })
@@ -823,7 +824,7 @@ describe('archive fold state', () => {
     expect('D:\repo' in expandedArchives).toBe(false)
   })
 
-  it('keys are independent per card', () => {
+  it('keys are independent per worktree', () => {
     toggleArchive('D:\a')
     expect(expandedArchives['D:\a']).toBe(true)
     expect(expandedArchives['D:\b']).toBeUndefined()

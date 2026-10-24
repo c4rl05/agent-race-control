@@ -120,7 +120,6 @@
     toggleArchive,
     gitInfo,
     groupCwds,
-    groupKeyOf,
     refreshAllGitInfo,
     collapsedGroups,
     toggleCollapsed,
@@ -844,6 +843,8 @@
     base: string
     sessions: Session[]
     visible: Session[]
+    archived: Session[]
+    archivedVisible: Session[]
   }
 
   // The row tooltip spells the markers out — the glyphs stay terse.
@@ -856,10 +857,11 @@
     return bits.length ? `${b.cwd}\n${bits.join(' · ')}` : b.cwd
   }
   // `archived`/`archivedVisible` are the same pair as `sessions`/`visible`, for
-  // the card's archive section: every archived row in the group (a repo's span
-  // ALL its branches — the archive belongs to the card, not to a branch) and
-  // the subset the filter leaves. Archived rows are excluded from the branch
-  // and plain lists above, so a row appears in exactly one place.
+  // an archive section: every archived row in that directory and the subset the
+  // filter leaves. The archive belongs to the WORKTREE (2026-10-21), so a repo
+  // card carries one per branch and a plain folder — one cwd — has exactly one.
+  // Archived rows are excluded from the live lists, so a row appears in exactly
+  // one place.
   type GroupView =
     | {
         kind: 'plain'
@@ -877,8 +879,6 @@
         repoName: string
         repCwd: string
         branches: BranchView[]
-        archived: Session[]
-        archivedVisible: Session[]
       }
 
   const tower = $derived.by<GroupView[]>(() =>
@@ -901,7 +901,9 @@
         const info = gitInfo[cwd]
         // Pending worktree spawns are pulled out of their spawn cwd's row —
         // they render on a synthetic destination row below instead.
-        const inDir = sessions.filter((s) => s.cwd === cwd && !s.spawnWorktree && !s.archived)
+        const own = sessions.filter((s) => s.cwd === cwd && !s.spawnWorktree)
+        const inDir = own.filter((s) => !s.archived)
+        const archived = own.filter((s) => s.archived)
         return {
           cwd,
           branch: info?.branch ?? '',
@@ -912,7 +914,9 @@
           behind: info?.behind ?? 0,
           base: info?.base ?? '',
           sessions: inDir,
-          visible: inDir.filter(sessionMatches)
+          visible: inDir.filter(sessionMatches),
+          archived,
+          archivedVisible: archived.filter(sessionMatches)
         }
       })
       // A named --worktree spawn parks on its destination's branch row from
@@ -921,13 +925,17 @@
       // real row takes over under the same label, appended last just like
       // this one (touchDir pushes to dirOrder's end). Auto-named spawns
       // ('' — name unknown until Claude picks it) stay on their spawn row.
+      // An archived parked row files under its destination too, like its
+      // live siblings: that is the worktree it belongs to.
       const parked = new Map<string, Session[]>()
       for (const s of sessions) {
-        if (s.spawnWorktree && !s.archived && group.cwds.includes(s.cwd)) {
+        if (s.spawnWorktree && group.cwds.includes(s.cwd)) {
           parked.set(s.spawnWorktree, [...(parked.get(s.spawnWorktree) ?? []), s])
         }
       }
-      for (const [name, inWt] of parked) {
+      for (const [name, all] of parked) {
+        const inWt = all.filter((s) => !s.archived)
+        const archived = all.filter((s) => s.archived)
         branches.push({
           cwd: `${group.key}/.claude/worktrees/${name}`,
           branch: `worktree-${name}`,
@@ -939,18 +947,17 @@
           behind: 0,
           base: '',
           sessions: inWt,
-          visible: inWt.filter(sessionMatches)
+          visible: inWt.filter(sessionMatches),
+          archived,
+          archivedVisible: archived.filter(sessionMatches)
         })
       }
-      const archived = sessions.filter((s) => group.cwds.includes(s.cwd) && s.archived)
       return {
         kind: 'repo',
         key: group.key,
         repoName: group.repoName,
         repCwd: group.cwds[0] ?? group.key,
-        branches,
-        archived,
-        archivedVisible: archived.filter(sessionMatches)
+        branches
       }
     })
   )
@@ -976,30 +983,35 @@
   // group comes in (a plain folder's flat list, a repo's branches) reconciled
   // in ONE place. Both readers below want exactly this, and a third group kind
   // would otherwise have to be remembered in each of them.
-  // "Archive all sessions below" (2026-10-14): every live row under this one in
-  // the TOWER, not just its card — card by card, and within a card in the
-  // order it draws them (branch by branch, a parked worktree spawn last, as
-  // `tower` lists them). Each lands in its own card's archive, since that's
-  // where an archive lives. Rows the filter hides are not "below" — what is
-  // below is what the filter shows — but a folded card's are: folding hides a
-  // card's rows, it doesn't move them.
+  // "Archive all sessions below" (2026-10-14, scoped 2026-10-21): every live row
+  // under this one in its own WORKTREE's list — the same list its archive sits
+  // under, so the command never reaches past the divider it files into. A
+  // plain folder's list is the whole card; a parked worktree spawn's is its
+  // destination row's. Rows the filter hides are not "below" — what is below
+  // is what the filter shows.
   function rowsBelow(key: number): Session[] {
-    const drawn = tower.flatMap((group) =>
-      group.kind === 'plain' ? group.visible : group.branches.flatMap((b) => b.visible)
+    const lists = tower.flatMap((group) =>
+      group.kind === 'plain' ? [group.visible] : group.branches.map((b) => b.visible)
     )
-    const at = drawn.findIndex((s) => s.key === key)
-    return at === -1 ? [] : drawn.slice(at + 1)
+    for (const list of lists) {
+      const at = list.findIndex((s) => s.key === key)
+      if (at !== -1) return list.slice(at + 1)
+    }
+    return []
   }
 
-  // Bottom-up, because each archived row lands at the TOP of its card's archive
+  // Bottom-up, because each archived row lands at the TOP of its archive
   // (setArchived): the rows keep the order they had, under the ones already there.
   function archiveBelow(key: number): void {
     for (const s of rowsBelow(key).reverse()) setArchived(s.key, true)
   }
 
   function groupSessions(group: GroupView): Session[] {
-    const live = group.kind === 'plain' ? group.sessions : group.branches.flatMap((b) => b.sessions)
-    return [...live, ...group.archived]
+    if (group.kind === 'plain') return [...group.sessions, ...group.archived]
+    return [
+      ...group.branches.flatMap((b) => b.sessions),
+      ...group.branches.flatMap((b) => b.archived)
+    ]
   }
 
   // The card holding the focused session (2026-09-11): one card at a time wears
@@ -1035,19 +1047,19 @@
   // dragstart from bubbling so a reorder doesn't become a card move. Branch
   // subfolders aren't independently draggable — they order by first appearance.
   //
-  // A session drag also crosses the card's archive divider in both directions,
-  // which is the drag half of archiving: onto a row in the other section to
-  // choose the position, onto the divider itself to take that section's near
-  // end. The drag carries its group key and archived flag so both targets can
-  // judge a drop without going back to the store for the row.
+  // A session drag also crosses its worktree's archive divider in both
+  // directions, which is the drag half of archiving: onto a row in the other
+  // section to choose the position, onto the divider itself to take that
+  // section's near end. The drag carries its cwd and archived flag so both
+  // targets can judge a drop without going back to the store for the row.
   type Drag =
-    | { kind: 'session'; key: number; cwd: string; groupKey: string; archived: boolean }
+    | { kind: 'session'; key: number; cwd: string; archived: boolean }
     | { kind: 'group'; groupKey: string }
   let dragging = $state<Drag | null>(null)
   // The drop preview. Sessions: `session-<key>` (the row highlights). Groups: an
   // insertion line at a gap — `group-before-<key>` (line above that card) or
   // `group-after-<key>` (line below it), so you see where the card will land.
-  // Archive dividers: `archive-<group key>` — the divider itself lights up.
+  // Archive dividers: `archive-<cwd>` — the divider itself lights up.
   let dropHint = $state<string | null>(null)
 
   function allowDrop(event: DragEvent, hint: string, accept: boolean): void {
@@ -1067,17 +1079,13 @@
     endDrag()
   }
 
-  // Whether a row being dragged may land on this one. Never itself, never
-  // another card. Beyond that the store's rule decides and this only mirrors
-  // it so the highlight never promises a move that won't happen: an ARCHIVED
-  // target takes any row of the card (the archive is one flat list), a live
-  // target only a row of its own directory (live rows are drawn per branch).
+  // Whether a row being dragged may land on this one: never itself, and only a
+  // row of its own directory — live and archived rows are both drawn per
+  // worktree. This mirrors the store's rule (moveSession) so the highlight
+  // never promises a move that won't happen.
   function acceptsRow(target: Session): boolean {
     return (
-      dragging?.kind === 'session' &&
-      dragging.key !== target.key &&
-      dragging.groupKey === groupKeyOf(target.cwd) &&
-      (target.archived || dragging.cwd === target.cwd)
+      dragging?.kind === 'session' && dragging.key !== target.key && dragging.cwd === target.cwd
     )
   }
 
@@ -1085,15 +1093,19 @@
   // whichever side the row is on, it ends up on the other, at that section's
   // near end (setArchived). It is the only target that works when the far side
   // is empty, which is why the divider shows itself for the length of a drag
-  // inside a card that has no archive yet (see archiveOpenFor).
+  // inside a worktree that has no archive yet (see archiveOpenFor).
   function dropOnArchive(): void {
     if (dragging?.kind === 'session') setArchived(dragging.key, !dragging.archived)
     endDrag()
   }
 
-  // Reveal an empty card's divider while one of its own rows is in flight.
-  function archiveOpenFor(groupKey: string): boolean {
-    return dragging?.kind === 'session' && dragging.groupKey === groupKey
+  // Reveal a worktree's empty divider while one of its own rows is in flight.
+  function archiveOpenFor(cwd: string): boolean {
+    return dragging?.kind === 'session' && dragging.cwd === cwd
+  }
+
+  function showBranchArchive(branch: BranchView): boolean {
+    return branch.archivedVisible.length > 0 || archiveOpenFor(branch.cwd)
   }
 
   // Which gap the pointer is over a card: the top half means "insert before this
@@ -1321,7 +1333,7 @@
           <!-- The card survives on its archive alone: a folder whose every
                session is archived keeps its header (and its spawn buttons)
                rather than vanishing from the tower. -->
-          {@const showArchive = group.archivedVisible.length > 0 || archiveOpenFor(group.key)}
+          {@const showArchive = group.archivedVisible.length > 0 || archiveOpenFor(group.cwd)}
           {#if (group.sessions.length > 0 && (!filterActive || group.visible.length > 0)) || showArchive}
             <!-- svelte-ignore a11y_no_static_element_interactions -->
             <div
@@ -1359,16 +1371,20 @@
                 {#each group.visible as session (session.key)}
                   {@render sessionRow(session)}
                 {/each}
-                {#if showArchive}{@render archiveSection(group)}{/if}
+                {#if showArchive}{@render archiveSection(group.cwd, group.archivedVisible)}{/if}
               {/if}
             </div>
           {/if}
         {:else}
+          <!-- A branch survives on its archive alone, as a plain card does: a
+               worktree whose every session is archived keeps its heading (and
+               its spawn buttons), because that is where its archive hangs. -->
           {@const branches = group.branches.filter(
-            (b) => b.sessions.length > 0 && (!filterActive || b.visible.length > 0)
+            (b) =>
+              (b.sessions.length > 0 && (!filterActive || b.visible.length > 0)) ||
+              showBranchArchive(b)
           )}
-          {@const showArchive = group.archivedVisible.length > 0 || archiveOpenFor(group.key)}
-          {#if branches.length > 0 || showArchive}
+          {#if branches.length > 0}
             <!-- svelte-ignore a11y_no_static_element_interactions -->
             <div
               class="card"
@@ -1474,8 +1490,10 @@
                   {#each branch.visible as session (session.key)}
                     {@render sessionRow(session)}
                   {/each}
+                  {#if showBranchArchive(branch)}
+                    {@render archiveSection(branch.cwd, branch.archivedVisible)}
+                  {/if}
                 {/each}
-                {#if showArchive}{@render archiveSection(group)}{/if}
               {/if}
             </div>
           {/if}
@@ -1858,7 +1876,7 @@
     </button>
   {/snippet}
 
-  <!-- The card's archive: rows pushed out of the way, which keep running all
+  <!-- A worktree's archive: rows pushed out of the way, which keep running all
        the same. The separator IS the fold toggle, the same job the card's name
        does for the card — and it folds by DEFAULT (expandedArchives stores the
        open ones), because a section that opened itself on the first archive
@@ -1866,26 +1884,26 @@
        regardless of that state, and without writing to it: a search that can't
        find a session you know exists is a bug, not decluttering.
        It is also the drop target that crosses the divider in either direction
-       (dropOnArchive), which is why it renders while a row of this card is in
-       flight even with nothing archived yet. -->
-  {#snippet archiveSection(group: GroupView)}
-    {@const rows = group.archivedVisible}
-    {@const open = !!expandedArchives[group.key] || filterActive}
+       (dropOnArchive), which is why it renders while a row of this worktree is
+       in flight even with nothing archived yet. Keyed by cwd: one per worktree
+       (2026-10-21), under that worktree's live rows. -->
+  {#snippet archiveSection(cwd: string, rows: Session[])}
+    {@const open = !!expandedArchives[cwd] || filterActive}
     <div
       class="archive-sep"
-      class:over={dropHint === `archive-${group.key}`}
+      class:over={dropHint === `archive-${cwd}`}
       role="button"
       tabindex="0"
       aria-expanded={open}
       title={open ? 'Fold archived sessions' : 'Unfold archived sessions'}
-      onclick={() => toggleArchive(group.key)}
-      ondragover={(e) => allowDrop(e, `archive-${group.key}`, archiveOpenFor(group.key))}
+      onclick={() => toggleArchive(cwd)}
+      ondragover={(e) => allowDrop(e, `archive-${cwd}`, archiveOpenFor(cwd))}
       ondragleave={() => (dropHint = null)}
       ondrop={dropOnArchive}
       onkeydown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault()
-          toggleArchive(group.key)
+          toggleArchive(cwd)
         }
       }}
     >
@@ -1920,7 +1938,6 @@
           kind: 'session',
           key: session.key,
           cwd: session.cwd,
-          groupKey: groupKeyOf(session.cwd),
           archived: session.archived
         }
       }}
