@@ -203,7 +203,7 @@ export interface Session {
   // Which pane tab is showing: the live terminal, the read-only conversation
   // preview, the session inspector, or the notes scratchpad (the last three
   // are Claude sessions only). Transient — not persisted.
-  view: 'terminal' | 'preview' | 'info' | 'notes'
+  view: 'terminal' | 'preview' | 'links' | 'info' | 'notes'
   // Free text the user keeps about this session (the Notes tab). Plain text,
   // no format, no file of its own — it persists as a field on the session in
   // the state JSON, so it survives a restart and dies when the row is closed,
@@ -283,7 +283,7 @@ export function toggleArchive(cwd: string): void {
 // resetPaneZoom, driven by main): those keys mean "size the app", and the
 // panes going back into lockstep under them is what makes the window zoom
 // still legible as a single control. Persisted.
-export type ZoomPane = 'tower' | 'terminal' | 'preview' | 'info' | 'notes'
+export type ZoomPane = 'tower' | 'terminal' | 'preview' | 'links' | 'info' | 'notes'
 const ZOOM_STEPS_PER_LEVEL = 2
 const ZOOM_MIN = -3 * ZOOM_STEPS_PER_LEVEL
 const ZOOM_MAX = 4 * ZOOM_STEPS_PER_LEVEL
@@ -292,6 +292,7 @@ export const paneZoom = $state<Record<ZoomPane, number>>({
   tower: 0,
   terminal: 0,
   preview: 0,
+  links: 0,
   info: 0,
   notes: 0
 })
@@ -341,6 +342,9 @@ export function refreshAllGitInfo(): void {
   for (const cwd of dirOrder) loadGitInfo(cwd)
 }
 
+// Appends a directory the order doesn't hold yet, which is what restore wants.
+// A spawn places it first (seatNewDir), and so does a row following its process
+// into a new directory (adoptCwd).
 function touchDir(cwd: string): void {
   if (!dirOrder.includes(cwd)) dirOrder.push(cwd)
   if (!dirColors[cwd]) dirColors[cwd] = DOT_COLORS[colorIndex++ % DOT_COLORS.length].hex
@@ -353,6 +357,39 @@ function touchDir(cwd: string): void {
 export function groupKeyOf(cwd: string): string {
   const info = gitInfo[cwd]
   return info?.isRepo ? info.repoRoot : cwd
+}
+
+// After the card's last cwd. Cards cluster by first appearance (groupCwds), so
+// putting a cwd anywhere earlier would drag its whole card up the tower; and at
+// the end, its branch row appears where branch rows always have.
+function seatInCard(key: string, cwd: string): void {
+  const last = dirOrder.findLastIndex((dir) => groupKeyOf(dir) === key)
+  dirOrder.splice(last === -1 ? dirOrder.length : last + 1, 0, cwd)
+}
+
+// A new card lands at the TOP of the tower: the one you just spawned is the one
+// you're about to drive. A card is new when none of its rows is live, which
+// includes one coming back after its last row closed (its cwds stay in dirOrder
+// until the next save). A directory joining a card that's already showing is not
+// a new card, and that card stays where it is.
+export function seatNewDir(cwd: string): void {
+  const key = groupKeyOf(cwd)
+  const known = dirOrder.includes(cwd)
+  if (sessions.some((s) => groupKeyOf(s.cwd) === key)) {
+    if (!known) seatInCard(key, cwd)
+  } else if (known) {
+    moveGroup(key, groupKeyOf(dirOrder[0]))
+  } else {
+    dirOrder.unshift(cwd)
+  }
+}
+
+// A row following its process to another directory: a --worktree spawn entering
+// its worktree, or the spawn echo. That's never a new card.
+function adoptCwd(session: Session, cwd: string): void {
+  if (!dirOrder.includes(cwd)) seatInCard(groupKeyOf(session.cwd), cwd)
+  session.cwd = cwd
+  touchDir(cwd)
 }
 
 // Recolor a whole group. For a repo that writes every worktree cwd, so the
@@ -799,6 +836,13 @@ export async function newSession(
   // Prefer the spelling dirOrder already holds (git reports forward slashes,
   // the picker backslashes) — a second spelling would be a second group.
   const cwd = dirOrder.find((d) => sameDir(d, picked)) ?? picked
+  // Which card a directory belongs to is a git fact: placing it first would
+  // flash a plain card at the top until the answer landed. Fail-open.
+  if (!dirOrder.includes(cwd) && gitInfo[cwd] === undefined) {
+    const info = await globalThis.window?.arc?.git?.info(cwd).catch(() => null)
+    if (info !== undefined) gitInfo[cwd] = info
+  }
+  seatNewDir(cwd)
   touchDir(cwd)
   touchRecent(cwd)
   const session = createSession({ type, cwd, worktree })
@@ -840,8 +884,7 @@ export function duplicateSession(key: number): void {
 export function applySpawnCwd(key: number, cwd: string): void {
   const session = sessions.find((s) => s.key === key)
   if (!session || session.cwd === cwd) return
-  session.cwd = cwd
-  touchDir(cwd)
+  adoptCwd(session, cwd)
 }
 
 // Mirrors AgentEntry in src/main/agents.ts (the renderer can't import from main).
@@ -921,9 +964,8 @@ export function applyHook(
   // the worktree Claude creates; the payload's cwd is the truth (the poll's
   // sibling path is applyAgents, the spawn-echo one applySpawnCwd).
   if (cwd && !sameDir(session.cwd, cwd)) {
-    session.cwd = cwd
+    adoptCwd(session, cwd)
     session.spawnWorktree = null
-    touchDir(cwd)
   }
   session.lastHook = event
   session.lastHookAt = Date.now()
@@ -1052,9 +1094,8 @@ export function applyAgents(entries: AgentEntry[]): void {
     // retires the pending spawnWorktree flag: the synthetic parked row hands
     // over to the real one.
     if (entry.cwd && !sameDir(session.cwd, entry.cwd)) {
-      session.cwd = entry.cwd
+      adoptCwd(session, entry.cwd)
       session.spawnWorktree = null
-      touchDir(entry.cwd)
     }
     // The floor. `idle` still greens and `busy` still cannot paint red on its
     // own, but neither is applied blind any more.

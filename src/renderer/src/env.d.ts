@@ -217,6 +217,14 @@ interface Window {
       ) => () => void
       onExit: (callback: (id: string, exitCode: number) => void) => () => void
     }
+    links: {
+      check: (
+        cwd: string,
+        raws: string[]
+      ) => Promise<Record<string, { path: string; isDir: boolean; runnable: boolean } | null>>
+      open: (cwd: string, raw: string) => void
+      reveal: (cwd: string, raw: string) => void
+    }
     transcript: {
       // watch arms the session's persistent tail; unwatch only disarms it
       // (byte offset survives); drop forgets it — the session closed.

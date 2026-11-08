@@ -6,6 +6,7 @@ import type { AgentEntry } from '../main/agents'
 import type { HookEvent } from '../main/status'
 import type { GitInfo, WorktreeEntry } from '../main/git'
 import type { SessionInfo } from '../main/sessioninfo'
+import type { LocalTarget } from '../main/links'
 
 // Minimal, explicit API surface — the only bridge between renderer and main.
 contextBridge.exposeInMainWorld('arc', {
@@ -105,6 +106,17 @@ contextBridge.exposeInMainWorld('arc', {
       }
       ipcRenderer.on('pty:exit', listener)
       return () => ipcRenderer.removeListener('pty:exit', listener)
+    }
+  },
+  // The Links tab's local paths. Main resolves and checks every one, every time.
+  links: {
+    check: (cwd: string, raws: string[]): Promise<Record<string, LocalTarget | null>> =>
+      ipcRenderer.invoke('links:check', cwd, raws),
+    open: (cwd: string, raw: string): void => {
+      ipcRenderer.send('links:open', cwd, raw)
+    },
+    reveal: (cwd: string, raw: string): void => {
+      ipcRenderer.send('links:reveal', cwd, raw)
     }
   },
   transcript: {

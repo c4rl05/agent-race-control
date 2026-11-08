@@ -5,6 +5,7 @@ import { applyLoginPath } from './login-path'
 import { startAgentPolling, stopAgentPolling } from './agents'
 import { startStatusServer } from './status'
 import { registerTranscriptHandlers, disposeAllTails } from './transcript'
+import { registerLinkHandlers } from './links'
 import { registerSessionInfoHandlers } from './sessioninfo'
 import { loadState, saveState, flushState } from './state'
 import type { AppState } from './state'
@@ -299,6 +300,7 @@ if (!gotLock) {
       })
       registerPtyHandlers(() => win?.webContents ?? null)
       registerTranscriptHandlers(() => win?.webContents ?? null)
+      registerLinkHandlers()
       // Installed builds only, and only once the renderer sends the setting
       // (see updater.ts).
       registerUpdaterHandlers(() => win?.webContents ?? null)

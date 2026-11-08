@@ -72,6 +72,7 @@
   import Preview from './Preview.svelte'
   import Info from './Info.svelte'
   import Notes from './Notes.svelte'
+  import Links from './Links.svelte'
   import { palettes } from './theme'
   import type { Chrome, Mode } from './theme'
   import {
@@ -184,7 +185,7 @@
     const target = e.target instanceof Element ? e.target : null
     if (!target || target.closest('.xterm')) return
     const field = textField(target)
-    const preview = target.closest<HTMLElement>('.preview')
+    const preview = target.closest<HTMLElement>('.preview, .links')
     if (field && !field.disabled) {
       e.preventDefault()
       openMenu({ kind: 'edit', field, x: e.clientX, y: e.clientY }, 250)
@@ -923,7 +924,7 @@
       // the start — the app's own intent (it typed the flag), not a guess:
       // the first hook payload adopts the real cwd, clears the flag, and the
       // real row takes over under the same label, appended last just like
-      // this one (touchDir pushes to dirOrder's end). Auto-named spawns
+      // this one (adoptCwd seats it at the card's end). Auto-named spawns
       // ('' — name unknown until Claude picks it) stay on their spawn row.
       // An archived parked row files under its destination too, like its
       // live siblings: that is the worktree it belongs to.
@@ -1552,6 +1553,17 @@
                 <span class="material-symbols-outlined">article</span>Preview
               </button>
             {/if}
+            {#if paneTraits.preview}
+              <button
+                class="tab"
+                class:active={session.view === 'links'}
+                role="tab"
+                aria-selected={session.view === 'links'}
+                onclick={() => (session.view = 'links')}
+              >
+                <span class="material-symbols-outlined">link</span>Links
+              </button>
+            {/if}
             {#if paneTraits.info}
               <button
                 class="tab"
@@ -1695,6 +1707,26 @@
               <Info {session} codeFont={monoFont} />
             {:else if !session.claudeSessionId}
               <div class="empty">No session yet.</div>
+            {/if}
+          </div>
+        {/if}
+        {#if session.view === 'links'}
+          <div
+            class="view"
+            style:zoom={zoomFactor('links')}
+            onwheelcapture={(e) => zoomWheel('links', e)}
+          >
+            {#if session.claudeSessionId && ui.focused === session.key}
+              <!-- mounted for the focused session only, like the preview, whose
+                   tail and item cache it shares -->
+              <Links
+                sessionId={session.claudeSessionId}
+                cwd={session.cwd}
+                kind={session.type === 'codex' ? 'codex' : 'claude'}
+                agentLabel={paneTraits?.label ?? 'Agent'}
+              />
+            {:else if !session.claudeSessionId}
+              <div class="empty">No conversation yet.</div>
             {/if}
           </div>
         {/if}
@@ -2132,24 +2164,26 @@
         <button
           class="menu-item"
           onclick={() => {
-            const conversation = root.querySelector('.conv')
+            const conversation = root.querySelector('.conv, .link-list')
             if (conversation) window.getSelection()?.selectAllChildren(conversation)
             menu = null
           }}
         >
           <span class="material-symbols-outlined">select_all</span>Select all
         </button>
-        <div class="menu-divider"></div>
-        <button
-          class="menu-item"
-          onclick={() => {
-            menu = null
-            openFind()
-          }}
-        >
-          <span class="material-symbols-outlined">search</span>Find…
-          <span class="menu-key">{MOD}F</span>
-        </button>
+        {#if root.classList.contains('preview')}
+          <div class="menu-divider"></div>
+          <button
+            class="menu-item"
+            onclick={() => {
+              menu = null
+              openFind()
+            }}
+          >
+            <span class="material-symbols-outlined">search</span>Find…
+            <span class="menu-key">{MOD}F</span>
+          </button>
+        {/if}
       {:else if menu.kind === 'update'}
         <div class="menu-label">Update {updateReady} is ready</div>
         <button

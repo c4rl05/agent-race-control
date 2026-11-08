@@ -19,6 +19,7 @@ import {
   expandedArchives,
   toggleArchive,
   dirOrder,
+  seatNewDir,
   gitInfo,
   groupCwds,
   groupKeyOf,
@@ -945,6 +946,67 @@ describe('groupCwds', () => {
       { kind: 'plain', key: 'D:\\plain', cwd: 'D:\\plain' },
       { kind: 'plain', key: 'D:\\pending', cwd: 'D:\\pending' }
     ])
+  })
+})
+
+describe('seatNewDir', () => {
+  const repo2 = (root: string): GitInfo => repo(root, 'b')
+
+  beforeEach(() => {
+    dirOrder.length = 0
+    sessions.length = 0
+    for (const key of Object.keys(gitInfo)) delete gitInfo[key]
+  })
+
+  it('puts a new card at the top of the tower', () => {
+    dirOrder.push('D:\\a', 'D:\\b')
+    sessions.push(fakeSession({ key: 1, cwd: 'D:\\a' }), fakeSession({ key: 2, cwd: 'D:\\b' }))
+    seatNewDir('D:\\new')
+    expect([...dirOrder]).toEqual(['D:\\new', 'D:\\a', 'D:\\b'])
+  })
+
+  it('a new worktree joins the end of its live card, which stays where it is', () => {
+    dirOrder.push('D:\\a', 'D:\\r', 'D:\\r\\wt1', 'D:\\z')
+    Object.assign(gitInfo, {
+      'D:\\r': repo2('D:/R'),
+      'D:\\r\\wt1': repo2('D:/R'),
+      'D:\\r\\wt2': repo2('D:/R')
+    })
+    sessions.push(fakeSession({ key: 1, cwd: 'D:\\r' }))
+    seatNewDir('D:\\r\\wt2')
+    expect([...dirOrder]).toEqual(['D:\\a', 'D:\\r', 'D:\\r\\wt1', 'D:\\r\\wt2', 'D:\\z'])
+    expect(groupCwds([...dirOrder], gitInfo).map((g) => g.key)).toEqual(['D:\\a', 'D:/R', 'D:\\z'])
+  })
+
+  it('a known directory in a live card stays put', () => {
+    dirOrder.push('D:\\a', 'D:\\b')
+    sessions.push(fakeSession({ key: 1, cwd: 'D:\\b' }))
+    seatNewDir('D:\\b')
+    expect([...dirOrder]).toEqual(['D:\\a', 'D:\\b'])
+  })
+
+  it('a card coming back after its last row closed lands at the top, whole', () => {
+    dirOrder.push('D:\\a', 'D:\\r', 'D:\\r\\wt1')
+    Object.assign(gitInfo, { 'D:\\r': repo2('D:/R'), 'D:\\r\\wt1': repo2('D:/R') })
+    sessions.push(fakeSession({ key: 1, cwd: 'D:\\a' }))
+    seatNewDir('D:\\r\\wt1')
+    expect([...dirOrder]).toEqual(['D:\\r', 'D:\\r\\wt1', 'D:\\a'])
+  })
+
+  it('a new directory of a closed repo card takes the whole card to the top', () => {
+    dirOrder.push('D:\\a', 'D:\\r')
+    Object.assign(gitInfo, { 'D:\\r': repo2('D:/R'), 'D:\\r\\wt': repo2('D:/R') })
+    sessions.push(fakeSession({ key: 1, cwd: 'D:\\a' }))
+    seatNewDir('D:\\r\\wt')
+    expect(groupCwds([...dirOrder], gitInfo).map((g) => g.key)).toEqual(['D:/R', 'D:\\a'])
+  })
+
+  it("a row following its process stays in its card, even as the card's only row", () => {
+    dirOrder.push('D:\\a', 'D:\\r', 'D:\\z')
+    gitInfo['D:\\r'] = repo2('D:/R')
+    sessions.push(fakeSession({ key: 1, cwd: 'D:\\r', status: 'idle', spawnWorktree: 'feat' }))
+    applyHook('tok', 'sid', 'UserPromptSubmit', 'D:\\r\\wt')
+    expect([...dirOrder]).toEqual(['D:\\a', 'D:\\r', 'D:\\r\\wt', 'D:\\z'])
   })
 })
 
