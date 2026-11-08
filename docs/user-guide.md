@@ -4,7 +4,7 @@ The complete tour of the app. Every screenshot below follows your reading theme 
 
 > New here? The [README](../README.md) is the short pitch; [`agent-race-control-kickoff.md`](agent-race-control-kickoff.md) is the design record. This page is the manual.
 
-> **Platform:** everything below describes Windows, the primary platform. It all works on a Mac too — run from source, since there is no build to download — except the Mac *chrome*, which is unfinished: no application menu, and the keyboard table near the end is still the Windows chords. Each spot says so where it matters.
+> **Platform:** everything below describes Windows, the primary platform. A Mac runs it from source, since there is no build to download. Claude and shell rows have run there, but the application menu and the `Cmd` shortcuts haven't been confirmed on a Mac yet, and Codex rows are untested. The [keyboard section](#keyboard--mouse) lists the Mac chords.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/arc-hero-dark.png">
@@ -27,16 +27,21 @@ Every row leads with a status dot — traffic lights from *your* point of view:
 |---|---|
 | 🔴 running | the agent is busy — nothing for you to do |
 | 🟠 waiting (pulses) | the agent wants you: a permission prompt or a question |
-| 🟠 delegating (steady) | the main turn is over, but its subagents are still working (Claude rows) |
+| 🟠 delegating (steady) | the main turn is over, but its subagents are still working (Claude rows, under *Hooks + poll* only) |
 | 🟢 idle | at the prompt — your turn |
 | ⚪ shell | a live shell session (shells only run or exit) |
+| grey | restored but not started yet — select the row to start it |
 | faded | the process exited |
 
 Amber twice, and the difference is the pulse: **pulsing means you are the blocker**, steady means work is still happening without you. The pulse is reserved for the one state that should catch your eye across the room.
 
-Where the dot comes from depends on the agent. A **Claude** row runs on two channels: Claude Code's own hook events, received over localhost, decide red and amber, while a once-a-second `claude agents --json` poll acts as a green floor so a session that quietly finished can't sit red. Both are pure observation — every hook is answered "carry on", and the poll never touches the terminal. A **Codex** row needs neither: its terminal title carries all three states on its own, so the app reads the screen instead (see [Status detection](#appearance) if you want Claude rows on that too).
+Where the dot comes from depends on the agent. A **Codex** row reads its screen, because its terminal title carries all three states on its own. A **Claude** row uses one of three techniques, chosen under [Settings → Status → Detection](#appearance):
 
-One transition no channel reports is an interrupt, so the app also watches for **Ctrl+C** and greens the dot itself. Esc is deliberately *not* read: it dismisses a dialog, but it also closes Claude's `/btw` menu, and a keystroke that means two things can't be trusted with your status.
+- **Screen**, the default, reads the session's own screen: its spinner, its prompt box, an open dialog.
+- **Hooks + poll** uses Claude Code's own hook events, received over localhost, to decide red and amber, while a once-a-second `claude agents --json` poll acts as a green floor so a session that quietly finished can't sit red. It's the only technique that shows delegating. No hook fires on an interrupt, so here the app also watches for **Ctrl+C** and greens the dot itself. Esc is deliberately *not* read: it dismisses a dialog, but it also closes Claude's `/btw` menu, and a keystroke that means two things can't be trusted with your status.
+- **Program status** uses the state Claude Code reports about itself (OSC 7501, Claude Code 2.1.296 or later). A session with subagents still running reads as red.
+
+All three only observe: none of them changes what the session does. The one thing the app sends unasked is the standard terminal reply when a program asks whether it supports status reports.
 
 **Click a dot to flag it TODO** — a "come back to this one" marker. It's purely cosmetic and clears itself the next time the session's real status changes color.
 
@@ -49,13 +54,15 @@ Sessions group into cards by where they run:
 - **A plain folder card** — the directory's name, its sessions under it.
 - **A repo card** — a git repository. All the repo's worktrees gather under one card, one **branch row** each (more under [Repo cards & worktrees](#repo-cards--worktrees) below).
 
-Each card has a colored team stripe. Colors come from Claude Code's own `/color` vocabulary and are auto-assigned per directory; right-click a card title to change one. Click a card's name to **collapse** it to a single title row — a roll-up dot keeps showing the most urgent status inside; click again to expand.
+Each card has a team colour, drawn on the rule under its name and as the wash behind the selected card. You can tune how much of it shows in [Settings](#appearance). Colors come from Claude Code's own `/color` vocabulary and are auto-assigned per directory; right-click a card title to change one. Click a card's name to **collapse** it to a single title row — a roll-up dot keeps showing the most urgent status inside; click again to expand.
 
-Hovering a card title (or a branch row) reveals its spawn cluster: **new Claude session here**, **new Codex session here**, **new shell here**, **show in Explorer**.
+Hovering a plain folder card's title or a branch row reveals its spawn cluster: **new Claude session here**, **new Codex session here**, **new shell here**, **show in Explorer**. A repo card's title has its own: **new Claude session in a fresh worktree**, **reopen a worktree**, **show repo in Explorer**.
 
 ### Reordering
 
-Everything drags. Drag a card to reorder the groups; drag a row to reorder sessions within their card. A session's directory is a fact of its running process, so rows can't move between cards.
+A new card lands at the top of the tower, because the one you just spawned is the one you're about to drive. That includes a card coming back after its last session closed. A new worktree of a card that's already showing joins that card, which stays where it is.
+
+Everything drags. Drag a card to reorder the groups; drag a row to reorder sessions within their worktree or folder. A session's directory is a fact of its running process, so rows can't move to another worktree or card.
 
 ### The filter bar
 
@@ -102,17 +109,21 @@ Right-click a row:
 - **Rename** — the same rename double-clicking the name does.
 - **Apply folder color** — types `/color <name>` so Claude's agent view matches the tower stripe. Claude rows only.
 - **Relaunch session** — ends this session's process and brings the *same conversation* straight back up in a fresh one. For when the CLI has updated under you, or the TUI is wedged. The row keeps its place, its name, its TODO flag and its notes; only the process underneath is new. Agent rows only — a shell has no conversation to resume, and restarting one is a close and a new row.
-- **Archive session** — files the row into its card's archive, below. The session carries on running.
-- **Archive all sessions below** — the same for every row under this one in the tower, across cards; each goes into its own card's archive, in the order it was in. Rows a filter is hiding are left alone.
+- **Archive session** — files the row into its worktree's archive, below. The session carries on running.
+- **Archive all sessions below** — the same for every live row under this one in the same worktree (in a plain folder, the same card), in the order they were in. Rows a filter is hiding are left alone.
 - **Close session** — kills the process and removes the row.
+
+A row that hasn't started yet has no process to type into or restart, so its menu leaves out Relaunch, Apply folder color and, on a Claude row, Rename.
 
 ### The archive
 
-Archiving is the middle ground between leaving a session in your way and closing it. The row drops into a foldable list at the bottom of its card and everything else carries on: it keeps running, keeps its status, its TODO flag, its notes and its tabs, and clicking it still focuses its terminal. Nothing about the session itself changes — the CLI can't tell it has been archived.
+Archiving is the middle ground between leaving a session in your way and closing it. The row drops into a foldable list and everything else carries on: it keeps running, keeps its status, its TODO flag, its notes and its tabs, and clicking it still focuses its terminal. Nothing about the session itself changes — the CLI can't tell it has been archived.
 
-A card holding archived rows grows a hairline separator, with an archive glyph and the count at its right end. Click it to unfold, click again to fold — the same gesture a card's name uses, and it starts **folded**, because getting a row out of the way is the whole point. Archived dots keep their color but are drawn as a **ring** rather than a disc, so a glance still tells you what the session is doing.
+**Each worktree has its own archive**, under that branch's live rows and above the next branch, so you can still see which worktree a session ran in. A plain folder is one directory, so it has one archive, at the bottom of its card. A branch whose sessions are all archived keeps its heading and spawn buttons, because that's where its archive hangs.
 
-You can also **drag rows across the separator**. Drop one on a row in the other section to archive or unarchive it and place it exactly there; drop it on the separator itself to cross with no aiming, which is the only way that works when the far side is empty — so the separator appears on its own the moment you start dragging inside a card that has nothing archived yet. From the context menu there is no position to aim at, so *Archive session* files the row at the **top** of the archive and *Unarchive* returns it to the **bottom** of the live list.
+A worktree holding archived rows grows a hairline separator, with an archive glyph and the count at its right end. Click it to unfold, click again to fold — the same gesture a card's name uses. Each archive folds on its own, and it starts **folded**, because getting a row out of the way is the whole point. Archived dots keep their color but are drawn as a **ring** rather than a disc, so a glance still tells you what the session is doing.
+
+You can also **drag rows across the separator**, within their own worktree. Drop one on a row in the other section to archive or unarchive it and place it exactly there; drop it on the separator itself to cross with no aiming, which is the only way that works when the far side is empty — so the separator appears on its own the moment you start dragging inside a worktree that has nothing archived yet. From the context menu there is no position to aim at, so *Archive session* files the row at the **top** of the archive and *Unarchive* returns it to the **bottom** of the live list.
 
 Two things archiving deliberately does *not* do. A collapsed card's roll-up dot still counts archived sessions, so filing one away can never hide that it's blocked on a permission prompt — and if the session it's reporting is an archived one, that roll-up dot is drawn hollow too, so you know where to look. And a filter that matches an archived row opens the archive to show it, whatever its fold state — a search that can't find a session you know exists would be a bug, not decluttering.
 
@@ -122,11 +133,13 @@ The **×** on a row closes the session the way closing a terminal window would �
 
 **Restarting the app restores the tower.** Agent rows reopen *into their conversations* — Claude with `--resume` against the id the app pinned at spawn, Codex with `codex resume` against the id it minted itself. Shells reopen fresh in their directory. Sessions that exited before the restart are gone — a session that ended is gone.
 
+**A restored row starts when you first select it.** The row you had selected starts straight away, so the window opens on a live terminal. The others wait behind a grey dot, keeping their names, so a full tower still opens quickly and no process runs for a session you don't return to. New rows, duplicates and relaunches start immediately.
+
 ## Repo cards & worktrees
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/arc-worktrees-dark.png">
-  <img alt="A repo card: main plus two feature worktrees, with branch-state markers" src="../images/arc-worktrees-light.png">
+  <img alt="A repo card: main plus two feature worktrees, with branch-state markers and one worktree's archive unfolded" src="../images/arc-worktrees-light.png">
 </picture>
 
 A repo card is the multi-feature cockpit: **one card per repo, one worktree per feature, as many sessions per feature as the job needs.** Each branch row shows the branch name, the worktree's folder name on the right, and state markers when there's something to know:
@@ -138,6 +151,8 @@ A repo card is the multi-feature cockpit: **one card per repo, one worktree per 
 | ↓n | commits behind it |
 
 Hover the row for the spelled-out version ("uncommitted changes · 1 ahead · 1 behind vs main"). The base is the branch's upstream if it has one, otherwise your local `main`/`master` — so ↑ answers *"is this merged into my main yet?"*, which is the question you're actually asking before closing a feature. Markers refresh when the window regains focus and whenever a session's turn ends — no polling.
+
+Under each branch's live rows sits [its own archive](#the-archive), once it has one.
 
 ### Starting a feature
 
@@ -176,10 +191,11 @@ A shell row is just a terminal. An agent row carries tabs above it:
 |---|---|---|
 | **Terminal** | ✅ | ✅ |
 | **Preview** — the conversation, rendered | ✅ | ✅ |
+| **Links** — every URL and file it mentions | ✅ | ✅ |
 | **Session** — the instrument panel | ✅ | — |
 | **Notes** — a scratchpad | ✅ | ✅ |
 
-All three of the non-terminal tabs are **read-only about the session**: none of them can write to it, and the terminal keeps running while you're on any of them. Each also remembers its own text size (see [Zoom](#appearance)).
+All the non-terminal tabs are **read-only about the session**: none of them can write to it, and the terminal keeps running while you're on any of them. Each also remembers its own text size (see [Zoom](#appearance)).
 
 ### Preview
 
@@ -202,7 +218,14 @@ Right-click the Preview for **Copy**, **Select all** and **Find…**.
 
 Pure observation: nothing is injected, the terminal byte stream is untouched, and flipping between Terminal and Preview is instant.
 
-**Themes.** How the Preview reads — and the fonts of the terminal and the whole app — is a theme: Settings → Theme → **Theme** switches between them, and **Open the theme editor** opens the editor over the whole window. It has five tabs:
+**Themes.** How the Preview reads — and the fonts of the terminal and the whole app — is a theme: Settings → Theme → **Theme** switches between them, and **Open the theme editor** opens the editor over the whole window.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/arc-theme-editor-dark.png">
+  <img alt="The theme editor: a grid of themes on the left, a sample conversation on the right" src="../images/arc-theme-editor-light.png">
+</picture>
+
+It has five tabs:
 
 - **Themes** lists the built-in themes and your own. Duplicate, rename and delete your own; **Export** copies the selected theme to the clipboard and **Import** adds one from it.
 - **Type** sets the background, then the font, weight, size and colour of the body, headings, bold text, links and code, plus line height, line length and spacing.
@@ -211,6 +234,30 @@ Pure observation: nothing is injected, the terminal byte stream is untouched, an
 - **App** picks the terminal's font (Cascadia Mono, Consolas, JetBrains Mono, Fira Code, IBM Plex Mono) and the interface's (Inter, Segoe UI, Arial, Roboto, IBM Plex Sans), each listed in its own face. A code font of *Terminal font* follows the first. The built-in themes pair these with their own fonts where they can.
 
 The sample on the right is rendered exactly as the Preview renders, and **Hold to compare with Today** shows the old look while you hold it. Built-in themes never change: the first edit to one makes your own copy and selects it. **Today** is the default, and is the Preview as it looked before themes.
+
+### Links
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/arc-links-dark.png">
+  <img alt="The Links tab: web links and files in two sections, each with the sentence that mentioned it" src="../images/arc-links-light.png">
+</picture>
+
+Every link in the conversation, in two sections: **Web**, then **Files**. Each row shows the host or file name, where it lives, and under that the line it came from with the link picked out, labelled **You** or the agent. Newest comes first in each section.
+
+- **Web links** open in your browser. Only `http` and `https` count. The row shows the real host from the parsed address, not the text as written.
+- **Files and folders** open with one click, in whatever your system uses for that type. The folder button beside a file shows it in its folder.
+- **A target mentioned several times is one row**, with its latest mention and a count such as ×3. `src/a.ts`, `src/a.ts:12` and its absolute path are the same file.
+
+What it reads is your prompts and the agent's prose: bare paths, paths in backticks, markdown links, and web addresses. It skips code blocks and the files the agent wrote, whose imports and URLs would bury the links anyone actually wrote, and it skips compaction summaries. **Clear** in the Preview doesn't affect it.
+
+**A local path is only listed if it exists right now.** Relative paths are read against the session's directory, so a file deleted since it was mentioned drops out, and one created later appears at the next update.
+
+Two safety rules, because conversation text isn't something to trust blindly:
+
+- **A file type that can run code never runs from here.** Clicking a `.bat`, `.ps1`, `.js`, `.py`, `.lnk` or similar shows it in its folder instead, and its row has a terminal icon. On stock Windows, opening a `.js` file executes it.
+- **Network paths are ignored and never touched**, such as `\\server\share`. Just checking whether one exists would make Windows offer your credentials to that server. A session whose own directory is on a network share therefore lists no local links.
+
+Select text as usual, and right-click for **Copy** and **Select all**.
 
 ### Session
 
@@ -240,13 +287,16 @@ The ☰ button opens Settings — one panel, four sections, closed with the ×, 
 **Appearance**
 
 - **Mode** — GitHub Light / Dark / System, the exact Primer palettes. This sets the app's chrome and terminal colors; Claude Code's own rendering passes through untouched.
+- **Selected card** / **Unselected cards** — how much of a card's colour its background carries. *None* on the unselected cards means no background at all.
+- **Card edge** — a colour tab on the card's left edge, an outline around it, or neither (the default).
+- **Dark selected card** — in light mode, draws the selected card's text and controls in the dark palette. It does nothing in dark mode.
 - **Color title glyph** — paints the leading emoji or symbol of a row's name by which glyph it is, so sessions you've named with one are pickable out of the list by colour.
 
 **Status**
 
 - **Status dot** — draws the dots at all. Off, the tower is names only and the column they sat in closes up.
 - **Status RGB** — swaps the status dots' Primer tones for pure traffic-light red/amber/green.
-- **Detection** — which technique colours the dot. **Hooks + poll** is the default and the better of the two: Claude Code's own turn-boundary events decide red and amber, with the agent poll as a green floor. **Screen** instead reads the session's own screen — its spinner, its prompt box, an open dialog. The line under it spells out whichever you've picked. The setting governs **Claude rows only**, because they are the ones with a choice; Codex rows always read the screen, since their terminal title reports all three states on its own.
+- **Detection** — which technique colours the dot: **Screen** (the default), **Hooks + poll** or **Program status**, each described under [Status dots](#status-dots). The line under it spells out whichever you've picked. The setting governs **Claude rows only**, because they are the ones with a choice; Codex rows always read the screen, since their terminal title reports all three states on its own. Program status needs Claude Code 2.1.296 or later, and the dot holds its colour on older versions.
 
 **Power**
 
@@ -258,7 +308,7 @@ The ☰ button opens Settings — one panel, four sections, closed with the ×, 
 - **Theme** — the theme: how the Preview reads, and the terminal and interface fonts (see *Preview*). Each name is shown in its theme's body font.
 - **Customize** — opens the theme editor.
 
-**Zoom** works two ways. `Ctrl+=` / `Ctrl+-` / `Ctrl+0` size the **whole window**, Windows-Terminal style. `Ctrl+wheel` over a pane sizes **just that pane** — the tower, the terminal, the Preview tab, the Session tab and the Notes tab each remember their own size, so you can read a transcript large while the tower stays small. The wheel moves in finer steps than the keys, two notches to each keypress, and reaches just as far either way. The terminal's share is a real font-size change: the grid reflows and the session is resized, exactly as in Windows Terminal. Pressing one of the window-zoom keys puts every pane back in step with the window.
+**Zoom** works two ways. `Ctrl+=` / `Ctrl+-` / `Ctrl+0` size the **whole window**, Windows-Terminal style. `Ctrl+wheel` over a pane sizes **just that pane** — the tower, the terminal, the Preview tab, the Links tab, the Session tab and the Notes tab each remember their own size, so you can read a transcript large while the tower stays small. The wheel moves in finer steps than the keys, two notches to each keypress, and reaches just as far either way. The terminal's share is a real font-size change: the grid reflows and the session is resized, exactly as in Windows Terminal. Pressing one of the window-zoom keys puts every pane back in step with the window.
 
 ## Keyboard & mouse
 
@@ -277,10 +327,10 @@ The app deliberately adds *no* muscle memory on top of Windows Terminal, and sha
 | Right-click a row | context menu |
 | Click a status dot | toggle its TODO flag |
 | Click a card name | collapse / expand the card |
-| Click an archive separator | fold / unfold that card's archive |
+| Click an archive separator | fold / unfold that worktree's archive |
 | Drag a row across the separator | archive / unarchive it |
 
-On a Mac these are still the Windows chords. `Cmd+C`, `Cmd+V`, `Cmd+=` and `Cmd+Q` are not wired yet and there is no application menu, so copy, paste and zoom want `Ctrl`. That is the next macOS pass, and it is the one place the app currently asks a Mac user to change habits.
+On a Mac the chord is the Mac's own: `Cmd+C` / `Cmd+V` to copy and paste, `Cmd+=` / `Cmd+-` / `Cmd+0` to zoom, and `Cmd+F` to find, with `Ctrl+wheel` still zooming one pane. There's an application menu with App, Edit and Window, but no Close, Reload or Zoom. All of this was written on Windows and hasn't been confirmed on a Mac yet.
 
 ## State
 

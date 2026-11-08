@@ -150,15 +150,17 @@ mkdirSync(notesDir, { recursive: true })
 writeFileSync(join(notesDir, 'release-notes.md'), '# Release notes\n')
 
 // The scene: three cards — the live agent-race-control repo, the pitwall
-// demo repo (main + two feature worktrees), a plain folder — seven rows,
-// every traffic light plus the TODO flag on screen. Row order here IS tower
-// order (state.json sessions × dirOrder).
+// demo repo (main + two feature worktrees), a plain folder — eight rows,
+// every traffic light, the TODO flag and one unfolded worktree archive on
+// screen. Row order here IS tower order (state.json sessions × dirOrder), and
+// an archived row draws after its worktree's live rows.
 const scene = [
   { type: 'claude', cwd: root, id: ids.hero }, // hero — named by its real conversation
   { type: 'claude', cwd: root, id: ids.busy, rename: 'Refactor the spawn flow' },
   { type: 'shell', cwd: root, name: 'dev server' },
   { type: 'shell', cwd: demoRepo, name: 'vitest --watch' },
   { type: 'claude', cwd: wtLogin, id: ids.login, rename: 'Build the login form' },
+  { type: 'shell', cwd: wtLogin, name: 'e2e run', archived: true },
   { type: 'claude', cwd: wtPalette, id: ids.palette, rename: 'Dark mode palette' },
   { type: 'claude', cwd: notesDir, id: ids.notes, rename: 'Write release notes', todo: true }
 ]
@@ -171,23 +173,25 @@ writeFileSync(
     {
       version: 2,
       mode: 'dark',
-      towerWidth: 260,
+      towerWidth: 330,
       focusedIndex: 0,
       dirOrder: [root, demoRepo, wtLogin, wtPalette, notesDir],
       dirColors: {
-        [root]: '#388bfd',
+        [root]: '#0000d4', // the palette's blue (DOT_COLORS)
         [demoRepo]: '#db6d28',
         [wtLogin]: '#db6d28',
         [wtPalette]: '#db6d28',
         [notesDir]: '#a371f7'
       },
       recentDirs: [root, demoRepo, notesDir],
+      expandedArchives: [wtLogin],
       sessions: scene.map((s) => ({
         type: s.type,
         name: s.name ?? '',
         cwd: s.cwd,
         claudeSessionId: s.id ?? null,
         todo: s.todo ?? false,
+        archived: s.archived,
         spawnWorktree: null
       }))
     },
@@ -206,6 +210,7 @@ const heroTranscript = join(
   `${ids.hero}.jsonl`
 )
 const heroIsFresh = !existsSync(heroTranscript)
+const busyTranscript = join(dirname(heroTranscript), `${ids.busy}.jsonl`)
 
 const env = { ...process.env, ARC_USERDATA: profileDir }
 delete env.ELECTRON_RENDERER_URL // never attach to a running dev server's renderer
@@ -217,6 +222,11 @@ const electronApp = await _electron.launch({
   env
 })
 const page = await electronApp.firstWindow()
+// Wide enough for the tower's full branch names AND the terminal's old width,
+// or Claude's wrapped answer scrolls its welcome logo out of the hero.
+await electronApp.evaluate(({ BrowserWindow }) =>
+  BrowserWindow.getAllWindows()[0].setContentSize(960, 771)
+)
 const rows = page.locator('.tower-body .row')
 await rows.nth(scene.length - 1).waitFor({ timeout: 30_000 })
 
@@ -291,21 +301,31 @@ async function renameRow(index, name) {
   const row = rows.nth(index)
   await row.click()
   await waitForClaudePrompt()
-  if ((await row.locator('.name').textContent())?.trim() === name) return
-  // Hooks are blind to dialog dismissals — if the row isn't idle (a trust
-  // dialog was answered), a lone Esc is the app's own documented nudge back
-  // to idle, and a no-op for claude itself.
-  if (!(await row.locator('.dot.idle, .dot.todo').isVisible())) {
-    await page.keyboard.press('Escape')
-    await page.waitForTimeout(300)
+  const named = async () => (await row.locator('.name').textContent())?.trim() === name
+  if (await named()) return
+  // Rename only types at the idle prompt and otherwise changes nothing, and a
+  // row that just spawned reaches idle a moment after its chevron shows — so
+  // retry until the label takes.
+  for (let attempt = 0; attempt < 20 && !(await named()); attempt++) {
+    await row.locator('.name').dblclick()
+    await row.locator('input.rename').fill(name)
+    await row.locator('input.rename').press('Enter')
+    await page.waitForTimeout(1000)
   }
-  await row.locator('.name').dblclick()
-  await row.locator('input.rename').fill(name)
-  await row.locator('input.rename').press('Enter')
+  // A rename once sat unsent in the composer, and the next staged prompt joined
+  // it as /rename's argument (found in the transcripts, not reproduced since).
+  // A second Enter sends anything left there; on an empty composer it does
+  // nothing.
+  await focusTerminal()
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(500)
 }
 
+// A restored row spawns when it is first selected (lazy start), so a shell
+// nobody clicks would sit behind the grey unstarted dot.
 for (const [index, entry] of scene.entries()) {
   if (entry.rename) await renameRow(index, entry.rename)
+  else if (entry.type === 'shell') await rows.nth(index).click()
 }
 
 // The hero conversation is real: one prompt comparing F1 tyre compounds —
@@ -360,7 +380,7 @@ if (heroIsFresh) {
 //
 // Both are BEST-EFFORT: a scene that doesn't settle in time leaves its dot
 // green rather than failing the run, because doc images must never be the
-// reason a build breaks. The amber row is the cheap one — a permission dialog
+// reason a build breaks. The amber row is the cheap one — a question dialog
 // waits indefinitely and burns almost no tokens; the red row costs a real
 // (small) turn on every run, which is the price of no longer being able to lie
 // to the app about status.
@@ -377,14 +397,42 @@ async function stageRow(index, prompt, dotClass, label) {
   }
 }
 
-// Amber: a tool call the session has no standing permission for parks on the
-// approval dialog and stays there, which is exactly the state we want frozen.
+// Amber: an open question parks on its dialog and stays there, which is exactly
+// the state we want frozen. A question, not a tool permission: auto mode
+// approves a harmless command and the dialog never opens.
 await stageRow(
   4,
-  'Run the shell command `git status --short` for me using the Bash tool.',
+  'Use the AskUserQuestion tool to ask me which login method to build first: password, magic link or OAuth.',
   'waiting',
   'waiting/amber'
 )
+// The Links scene's conversation, on the row that goes red below so its card
+// stays the selected one: real paths in the real checkout, so main finds them,
+// and one fresh turn only, like the hero's. Delete the profile to restage.
+const LINKS_MARKER = 'github.com/microsoft/node-pty'
+const linksFresh = !(
+  existsSync(busyTranscript) && readFileSync(busyTranscript, 'utf8').includes(LINKS_MARKER)
+)
+if (linksFresh) {
+  await rows.nth(1).click()
+  await waitForClaudePrompt(60_000)
+  await focusTerminal()
+  await page.keyboard.type(
+    'Without using any tools, reply with three short bullets on where the spawn flow lives. State them plainly, with no caveats about what you did or did not read. Mention these exactly, each in a sentence of its own: `src/main/pty.ts:185`, `src/main/cli/index.ts`, `src/main/shell.ts`, `docs/agent-race-control-kickoff.md`, https://' +
+      LINKS_MARKER +
+      ' and https://learn.microsoft.com/en-us/windows/console/pseudoconsoles',
+    { delay: 5 }
+  )
+  await page.keyboard.press('Enter')
+  await rows
+    .nth(1)
+    .locator('.dot.running')
+    .waitFor({ timeout: 30_000 })
+    .catch(() => {})
+  await rows.nth(1).locator('.dot.idle').waitFor({ timeout: 120_000 })
+  await page.waitForTimeout(750)
+}
+
 // Red: a turn long enough to still be running when both theme passes capture.
 await stageRow(
   1,
@@ -453,7 +501,7 @@ async function parkPointer() {
 }
 
 // --- the shot list (expanded 2026-07-19 for the user guide) ---
-// Seven scenes, each captured in both themes; the guide embeds the pairs via
+// Nine scenes, each captured in both themes; the guide embeds the pairs via
 // <picture> so the reader's theme picks the matching one.
 const BORDERS = { dark: '#30363d', light: '#d0d7de' }
 
@@ -473,12 +521,24 @@ async function captureTheme(theme) {
   await shot(`arc-preview-${theme}.png`, border)
   await page.locator('.host:visible .tab', { hasText: 'Terminal' }).click()
 
-  // 3 — the repo card: branch rows, worktree names, state markers. Tight
+  // 3 — the Links tab, on the row that mentions some. Back to the hero after.
+  await rows.nth(1).click()
+  await page.locator('.host:visible .tab', { hasText: 'Links' }).click()
+  await page.locator('.links .link').first().waitFor({ timeout: 30_000 })
+  await page.waitForTimeout(600) // main's answer on the local paths
+  await parkPointer()
+  await shot(`arc-links-${theme}.png`, border)
+  await page.locator('.host:visible .tab', { hasText: 'Terminal' }).click()
+  await rows.nth(0).click()
+  await focusTerminal()
+
+  // 4 — the repo card: branch rows, worktree names, state markers, and the
+  // login-form worktree's own unfolded archive. Tight
   // 6px pad: the default 12 reaches into the neighboring cards' edges.
   await parkPointer()
   await shot(`arc-worktrees-${theme}.png`, border, await cropAround([pitwallCard], 6))
 
-  // 4 — naming a fresh worktree (the create_new_folder button's inline field).
+  // 5 — naming a fresh worktree (the create_new_folder button's inline field).
   // The spawn cluster is visibility:hidden until its title row is hovered —
   // Playwright's actionability check runs BEFORE its own hover, so reveal the
   // cluster explicitly first. Once the field has focus, :focus-within keeps
@@ -492,7 +552,7 @@ async function captureTheme(theme) {
   await shot(`arc-worktree-new-${theme}.png`, border, await cropAround([pitwallCard], 6))
   await nameField.press('Escape')
 
-  // 5 — the reopen menu listing parked worktrees (same hover-first dance).
+  // 6 — the reopen menu listing parked worktrees (same hover-first dance).
   await pitwallCard.locator('.card-title').hover()
   await pitwallCard.locator('button[title="Reopen a worktree"]').click()
   const menu = page.locator('.menu')
@@ -501,20 +561,33 @@ async function captureTheme(theme) {
   await shot(`arc-reopen-${theme}.png`, border, await cropAround([pitwallCard, menu]))
   await page.keyboard.press('Escape')
 
-  // 6 — the session context menu.
+  // 7 — the session context menu.
   await rows.nth(0).click({ button: 'right' })
   await menu.waitFor({ timeout: 5_000 })
   await parkPointer()
   await shot(`arc-session-menu-${theme}.png`, border, await cropAround([rows.nth(0), menu]))
   await page.keyboard.press('Escape')
 
-  // 7 — the Settings panel (Appearance / Status / Fonts).
+  // 8 — the Settings panel (Appearance / Status / Power / Theme).
   await page.locator('button[title="Settings"]').click()
   const modal = page.locator('.settings-modal')
   await modal.waitFor({ timeout: 5_000 })
   await parkPointer()
-  await shot(`arc-settings-${theme}.png`, border, await cropAround([modal], 24))
-  await page.keyboard.press('Escape')
+  await shot(`arc-settings-${theme}.png`, border, await cropAround([modal], 8))
+
+  // 9 — the theme editor, opened from Settings, on a built-in that looks
+  // nothing like the default. Picking it restyles the whole app, so Today goes
+  // back before the next pass or the hero would change font.
+  await modal.locator('button', { hasText: 'Open the theme editor' }).click()
+  const editor = page.locator('.editor')
+  await editor.waitFor({ timeout: 5_000 })
+  await editor.locator('.card', { hasText: 'Editorial' }).click()
+  await page.waitForTimeout(500) // the theme's fonts load on first use
+  await page.mouse.move(800, 600) // over the sample: the theme grid would show a hover
+  await page.waitForTimeout(250)
+  await shot(`arc-theme-editor-${theme}.png`, border)
+  await editor.locator('.card', { hasText: 'Today' }).click()
+  await editor.locator('button[aria-label="Close theme editor"]').click()
 
   // Leave the keyboard with the terminal, as a user would find it.
   await focusTerminal()
