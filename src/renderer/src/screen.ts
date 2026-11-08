@@ -98,10 +98,29 @@ function afterLastHorizontalRule(lines: string[]): string[] {
   return lines.slice(last + 1)
 }
 
+// A border carrying text: "──── Build the login form ─" or "─── Read file".
+function isTitledRule(line: string): boolean {
+  return isHorizontalRule(line) && /[^─\s]/.test(line)
+}
+
+// Where a dialog's text is. Below the last border, except on a NAMED session:
+// there the session's name closes the dialog from underneath (captured on
+// 2.1.319), with nothing below it, and reading from that border finds nothing.
+// A titled border with a box under it, the named input box's top edge, is left
+// alone.
+function dialogRegion(lines: string[]): string[] {
+  let end = lines.length
+  while (end > 0 && !lines[end - 1].trim()) end--
+  const closed = end > 0 && isTitledRule(lines[end - 1])
+  return afterLastHorizontalRule(closed ? lines.slice(0, end - 1) : lines)
+}
+
 // The input box's body: the SECOND border counting back from the bottom is its
 // top edge, and the body runs to the next border. Absent (null) whenever there
-// are not two borders left on screen — which is exactly the case while a
-// permission dialog is up, and is why a dialog can never read as the prompt.
+// are not two borders left on screen, which is the case while an unnamed
+// session's permission dialog is up. A question dialog or a named session's
+// dialog does have two, so isIdlePrompt also rejects a dialog's footer, and
+// isBlocked outranks it anyway.
 function promptBoxBody(lines: string[]): string[] | null {
   let seen = 0
   let top = -1
@@ -146,7 +165,7 @@ function isModelPicker(lines: string[]): boolean {
 // invariant is a cancel footer plus a selectable answer — a settled prompt box
 // has neither.
 function isBlocked(lines: string[]): boolean {
-  const region = afterLastHorizontalRule(lines)
+  const region = dialogRegion(lines)
   const text = lower(region)
   if (!text.includes('esc to cancel') && !text.includes('enter to confirm')) return false
   return (
@@ -282,8 +301,10 @@ export function screenStatus(
 // wrong, and they are worth pinning independently of the rules built on them.
 export const __regions = {
   isHorizontalRule,
+  isTitledRule,
   bottomNonEmptyLines,
   afterLastHorizontalRule,
+  dialogRegion,
   promptBoxBody
 }
 

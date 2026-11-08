@@ -1,5 +1,6 @@
-// Real Claude Code 2.1.261 screens, captured from a live ConPTY session and
-// fed through a headless xterm — the same buffer shape Terminal.svelte scans.
+// Real Claude Code screens (2.1.261 unless marked), captured from a live ConPTY
+// session and fed through a headless xterm — the same buffer shape
+// Terminal.svelte scans.
 // Generated, not hand-typed: only the filesystem paths are neutralised (no
 // detection rule reads them). These are the ground truth screen.ts is written
 // against; if Claude Code's TUI moves, re-capture rather than adjust the rules
@@ -151,5 +152,116 @@ export const BLOCKED_TRUST: Fixture = {
     '',
     '',
     ''
+  ]
+}
+
+// A NAMED session on Claude Code 2.1.319, captured the same way. The name sits
+// in a titled border, which tops the input box and, while a dialog is up, closes
+// the dialog from underneath.
+export const IDLE_NAMED: Fixture = {
+  title: '✳ Build the login form',
+  lines: [
+    '',
+    ' ▐▛███▛█   Claude Code v2.1.319',
+    '▝▜██████▀  Opus 5.5 with high effort · Claude Ultra',
+    ' ▝▝   ▝▝   ~\\projects\\demo',
+    '',
+    '',
+    '❯ /rename Build the login form',
+    '  ⎿  Session renamed to: Build the login form',
+    '',
+    '',
+    '',
+    '',
+    '',
+    '',
+    '',
+    '',
+    '',
+    '',
+    '',
+    '',
+    '',
+    '',
+    '',
+    '',
+    '                                                                                  ● high · /effort',
+    '──────────────────────────────────────────────────────────────────────────── Build the login form ─',
+    '❯',
+    '────────────────────────────────────────────────────────────────────────────────────────────────────',
+    '  demo main Opus 5.5',
+    '  ⏸ manual mode on · ← for agents'
+  ]
+}
+
+export const BLOCKED_QUESTION_NAMED: Fixture = {
+  title: '✳ Build the login form',
+  lines: [
+    '',
+    ' ▐▛███▛█   Claude Code v2.1.319',
+    '▝▜██████▀  Opus 5.5 with high effort · Claude Ultra',
+    ' ▝▝   ▝▝   ~\\projects\\demo',
+    '',
+    '',
+    '❯ /rename Build the login form',
+    '  ⎿  Session renamed to: Build the login form',
+    '',
+    '❯ Use the AskUserQuestion tool to ask me which tyre compound to start on: Soft, Medium or Hard.',
+    '────────────────────────────────────────────────────────────────────────────────────────────────────',
+    ' ☐ Compound',
+    '',
+    'Which tyre compound do you want to start on?',
+    '',
+    '❯ 1. Soft',
+    '     Fastest over a lap, but wears out quickest',
+    '  2. Medium',
+    '     A balance of pace and durability',
+    '  3. Hard',
+    '     Slowest over a lap, but lasts longest',
+    '  4. Type something.',
+    '────────────────────────────────────────────────────────────────────────────────────────────────────',
+    '  5. Chat about this',
+    '',
+    'Enter to select · ↑/↓ to navigate · Esc to cancel',
+    '',
+    '',
+    '',
+    '──────────────────────────────────────────────────────────────────────────── Build the login form ─'
+  ]
+}
+
+export const BLOCKED_PERMISSION_NAMED: Fixture = {
+  title: '✳ Build the login form',
+  lines: [
+    ' ▐▛███▛█   Claude Code v2.1.319',
+    '▝▜██████▀  Opus 5.5 with high effort · Claude Ultra',
+    ' ▝▝   ▝▝   ~\\projects\\demo',
+    '',
+    '',
+    '❯ /rename Build the login form',
+    '  ⎿  Session renamed to: Build the login form',
+    '',
+    '❯ Run this exact shell command with the Bash tool, using no other tool: node -e "console.log(42)"',
+    '',
+    '● Printing 42 using Node',
+    '  ⎿  $ node -e "console.log(42)"',
+    '',
+    '────────────────────────────────────────────────────────────────────────────────────────────────────',
+    ' Bash command',
+    ' Tip: auto mode handles these prompts for you — choose "switch to auto mode" below',
+    ' Print 42 using Node',
+    '╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌',
+    ' node -e "console.log(42)"',
+    '╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌',
+    ' This command requires approval',
+    '',
+    ' Do you want to proceed?',
+    ' ❯ 1. Yes',
+    '   2. Yes, and don’t ask again for: node *',
+    '   3. Yes, and switch to auto mode · auto mode handles these prompts for you',
+    '   4. No',
+    '',
+    ' Esc to cancel · Tab to amend',
+    '──────────────────────────────────────────────────────────────────────────── Build the login form ─'
   ]
 }

@@ -1,9 +1,24 @@
 import { describe, expect, it } from 'vitest'
 import { screenStatus, __regions } from './screen'
-import { IDLE, WORKING, BLOCKED_PERMISSION, BLOCKED_TRUST } from './screens.fixtures'
+import {
+  IDLE,
+  WORKING,
+  BLOCKED_PERMISSION,
+  BLOCKED_TRUST,
+  IDLE_NAMED,
+  BLOCKED_QUESTION_NAMED,
+  BLOCKED_PERMISSION_NAMED
+} from './screens.fixtures'
 import { CODEX_WORKING, CODEX_IDLE } from './codex.fixtures'
 
-const { isHorizontalRule, bottomNonEmptyLines, afterLastHorizontalRule, promptBoxBody } = __regions
+const {
+  isHorizontalRule,
+  isTitledRule,
+  bottomNonEmptyLines,
+  afterLastHorizontalRule,
+  dialogRegion,
+  promptBoxBody
+} = __regions
 
 describe('screenStatus on real 2.1.261 screens', () => {
   it('reads a settled prompt box as idle', () => {
@@ -20,6 +35,23 @@ describe('screenStatus on real 2.1.261 screens', () => {
 
   it('reads the workspace-trust form as waiting', () => {
     expect(screenStatus(BLOCKED_TRUST)).toBe('waiting')
+  })
+})
+
+describe('screenStatus on a named session, real 2.1.319 screens', () => {
+  // The name's titled border closes an open dialog from underneath. Taken for
+  // the dialog's top edge it left nothing to read, and the idle title glyph
+  // painted a renamed session green while it waited on you.
+  it('reads a permission dialog as waiting', () => {
+    expect(screenStatus(BLOCKED_PERMISSION_NAMED)).toBe('waiting')
+  })
+
+  it('reads a question dialog as waiting', () => {
+    expect(screenStatus(BLOCKED_QUESTION_NAMED)).toBe('waiting')
+  })
+
+  it('still reads a settled prompt box as idle', () => {
+    expect(screenStatus(IDLE_NAMED)).toBe('idle')
   })
 })
 
@@ -111,6 +143,35 @@ describe('regions', () => {
     expect(isHorizontalRule('─ x')).toBe(false) // too short to be a border
     expect(isHorizontalRule('')).toBe(false)
     expect(isHorizontalRule('❯ 1. Yes')).toBe(false)
+  })
+
+  it('isTitledRule is a border carrying text, not a bare one', () => {
+    expect(isTitledRule('──────── Build the login form ─')).toBe(true)
+    expect(isTitledRule('─── Read file')).toBe(true)
+    expect(isTitledRule('────────')).toBe(false)
+    expect(isTitledRule('  ────  ')).toBe(false)
+    expect(isTitledRule('❯ 1. Yes')).toBe(false)
+    expect(isTitledRule('')).toBe(false)
+  })
+
+  it('dialogRegion reads above a titled border that closes the screen', () => {
+    const region = dialogRegion(BLOCKED_PERMISSION_NAMED.lines).join('\n')
+    expect(region).toContain('Do you want to proceed?')
+    expect(region).toContain('Esc to cancel')
+    expect(region).not.toContain('Build the login form')
+    // Blank rows under the border don't hide it.
+    expect(dialogRegion(['─── top', 'body', '─── name ─', '', ''])).toEqual(['body'])
+  })
+
+  it('dialogRegion leaves every other screen to the last border', () => {
+    expect(dialogRegion(BLOCKED_PERMISSION.lines)).toEqual(
+      afterLastHorizontalRule(BLOCKED_PERMISSION.lines)
+    )
+    // The named input box's titled border has the box under it: a top edge.
+    expect(dialogRegion(IDLE_NAMED.lines)).toEqual(afterLastHorizontalRule(IDLE_NAMED.lines))
+    expect(dialogRegion(IDLE_NAMED.lines).join('\n')).not.toContain('❯')
+    // A bare border at the bottom is not a name, so it isn't skipped.
+    expect(dialogRegion(['─── top', 'body', '────────'])).toEqual([])
   })
 
   it('promptBoxBody is the span between the last two borders', () => {
