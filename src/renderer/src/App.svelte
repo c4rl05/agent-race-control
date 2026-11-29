@@ -104,6 +104,7 @@
     applySpawnCwd,
     applyPreviewItems,
     previewCleared,
+    previewPromptsOnly,
     clearPreview,
     unclearPreview,
     dirColors,
@@ -227,6 +228,10 @@
     void sessions.find((s) => s.key === ui.focused)?.view
     findOpen = false
   })
+  // Close code: the mounted Preview reports how many code blocks are open, and
+  // a bump of the epoch folds them all.
+  let openCode = $state(0)
+  let closeCodeEpoch = $state(0)
   let settingsOpen = $state(false)
   // The Preview theme editor: a full-window overlay over everything, Settings
   // included (opening it closes Settings).
@@ -1586,10 +1591,11 @@
                 <span class="material-symbols-outlined">edit_note</span>Notes
               </button>
             {/if}
-            <!-- The Preview's two actions, on the tab they act on. Clear hides
-                 everything so far and shows only what comes next; once cleared
-                 it reads Show all, so the gesture is always one click from
-                 undone. -->
+            <!-- The Preview's actions, on the tab they act on. My prompts shows
+                 only what you typed. Close code folds every code block you
+                 opened, and is dimmed while none is. Clear hides everything so
+                 far and shows only what comes next; once cleared it reads Show
+                 all, so the gesture is always one click from undone. -->
             {#if session.view === 'preview' && session.claudeSessionId}
               {@const conversation = session.claudeSessionId}
               <div class="tab-actions">
@@ -1601,6 +1607,28 @@
                 >
                   <span class="material-symbols-outlined">search</span>Find
                 </button>
+                <button
+                  class="tab-action"
+                  class:on={previewPromptsOnly[conversation]}
+                  aria-pressed={!!previewPromptsOnly[conversation]}
+                  title="Show only the prompts you typed"
+                  onclick={() =>
+                    (previewPromptsOnly[conversation] = !previewPromptsOnly[conversation])}
+                >
+                  <span class="material-symbols-outlined">person</span>My prompts
+                </button>
+                {#if !previewPromptsOnly[conversation]}
+                  <button
+                    class="tab-action"
+                    disabled={openCode === 0}
+                    title={openCode
+                      ? `Fold the ${openCode === 1 ? 'open code block' : `${openCode} open code blocks`}`
+                      : 'No code block is open'}
+                    onclick={() => closeCodeEpoch++}
+                  >
+                    <span class="material-symbols-outlined">unfold_less</span>Close code
+                  </button>
+                {/if}
                 {#if previewCleared[conversation] !== undefined}
                   <button
                     class="tab-action"
@@ -1748,6 +1776,8 @@
                 find={findOpen}
                 {findEpoch}
                 onFindClose={() => (findOpen = false)}
+                {closeCodeEpoch}
+                onOpenCode={(count) => (openCode = count)}
               />
             {:else if session.claudeSessionId}
               <!-- unfocused, parked on its preview tab: nothing to render,
@@ -2783,12 +2813,11 @@
        inherited from the tower's own gutter, which made every card's contents
        sit visibly off-centre in their own box. */
     padding: 4px 13px 10px;
-    /* The air around a card's two rules: 11px on both sides of the archive
-       divider, 12px on both sides of the title's rule. Even, per rule, and the
-       title's is the pair that wanted one pixel more — a heading needs the room
-       that a divider between two lists of rows does not. They stay four tokens
+    /* The air around a card's two rules: 11px above the archive divider and 12px
+       under it, over the first archived row (Carlos, 2026-11-29: one pixel
+       more there), 12px on both sides of the title's rule. They stay four tokens
        rather than one because they have been asked for separately before
-       (12/11/9/8, then a flat 11) and will be again. Each
+       (12/11/9/8, then a flat 11, then 11/12) and will be again. Each
        is the gap you SEE — rule to text — and each site below subtracts what it
        already contributes, measured in
        the running app (playwright over the real DOM) because the box model lies
@@ -2799,14 +2828,14 @@
          3px    the title text's own line-box slack
          14px   the divider's 2px padding plus half its 15px label box plus the
                 5.5px above — which is its FLOOR, so both of its numbers land
-                under it and both margins go negative (-3px, both sides).
+                under it and both margins go negative (-3px above, -2px below).
                 The rule borrows that much of the neighbouring row's padding.
                 Nothing is drawn there; the cost is that each neighbouring row
                 yields those pixels of its edge as a click target to the
                 divider, which is what you are aiming at down there anyway.
        Re-measure in the real DOM before changing any of them. */
     --air-archive-above: 11px;
-    --air-archive-below: 11px;
+    --air-archive-below: 12px;
     --air-title-below: 12px;
     --air-title-above: 12px;
     border-radius: 2px;
@@ -3830,9 +3859,14 @@
     font-size: 15px;
   }
 
-  .tab-action:hover {
+  .tab-action:hover:not(:disabled) {
     color: var(--fg);
     background: var(--border);
+  }
+
+  .tab-action:disabled {
+    opacity: 0.45;
+    cursor: default;
   }
 
   .tab-action.on {

@@ -39,6 +39,10 @@ interface PersistedState {
   // Today and none. The renderer validates both on restore (previewTheme.ts).
   previewTheme?: string
   previewThemes?: unknown[]
+  // The Links tab's folded sections and its Hide .output toggle. Absent → off.
+  linksFoldWeb?: boolean
+  linksFoldFiles?: boolean
+  linksHideOutput?: boolean
   towerWidth?: number
   focusedIndex: number
   dirOrder?: string[]
@@ -83,10 +87,11 @@ interface PersistedState {
 // imports directly): the renderer program deliberately excludes node types,
 // so it cannot import from main — keep this copy in sync by hand.
 type PreviewItem =
-  | { kind: 'user'; text: string }
+  | { kind: 'user'; text: string; system?: true }
   | { kind: 'assistant'; text: string }
   | { kind: 'compact'; trigger: string; tokens: number }
   | { kind: 'summary'; text: string }
+  | { kind: 'sent'; caption: string; files: string[] }
 
 // Read-only git info for the tower's repo→branch tree — hand-copied from
 // src/main/git.ts (GitInfo), same can't-import-from-main reason as PreviewItem.
@@ -221,7 +226,9 @@ interface Window {
       check: (
         cwd: string,
         raws: string[]
-      ) => Promise<Record<string, { path: string; isDir: boolean; runnable: boolean } | null>>
+      ) => Promise<
+        Record<string, { path: string; isDir: boolean; runnable: boolean; mtime: number } | null>
+      >
       open: (cwd: string, raw: string) => void
       reveal: (cwd: string, raw: string) => void
     }

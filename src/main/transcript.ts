@@ -39,10 +39,14 @@ export function transcriptPath(cwd: string, sessionId: string): string {
 // screen-long prompt you never wrote. The fold stays stateless (one line, its
 // items); Conversation.svelte pairs the two into one folded divider.
 export type PreviewItem =
-  | { kind: 'user'; text: string }
+  // `system`: a prompt you didn't type (a background task's notification), which
+  // the Preview's My prompts leaves out.
+  | { kind: 'user'; text: string; system?: true }
   | { kind: 'assistant'; text: string }
   | { kind: 'compact'; trigger: string; tokens: number }
   | { kind: 'summary'; text: string }
+  // A file the agent delivered with SendUserFile: the Links tab lists its paths.
+  | { kind: 'sent'; caption: string; files: string[] }
 
 type Block = { type?: string; text?: string; name?: string; input?: unknown }
 
@@ -157,6 +161,20 @@ function codeItem(name: string | undefined, input: unknown): PreviewItem | null 
 // null/undefined but not, say, text becoming a number) — a single bad entry
 // must cost one line, not the whole chunk. Exported for the unit tests,
 // which double as documentation of the transcript shapes we handle.
+// SendUserFile hands the user files, so its paths are links the user was meant
+// to open (kickoff doc, the Links tab). Only the strings; main re-checks every
+// path before it touches the disk.
+function sentItem(name: string | undefined, input: unknown): PreviewItem | null {
+  if (name !== 'SendUserFile' || !input || typeof input !== 'object') return null
+  const inp = input as Record<string, unknown>
+  const files = Array.isArray(inp['files'])
+    ? inp['files'].filter((f): f is string => typeof f === 'string' && f.length > 0)
+    : []
+  if (!files.length) return null
+  const caption = typeof inp['caption'] === 'string' ? inp['caption'] : ''
+  return { kind: 'sent', caption, files }
+}
+
 export function parseLine(line: string): PreviewItem[] {
   try {
     return parseLineInner(line)
@@ -174,6 +192,7 @@ function parseLineInner(line: string): PreviewItem[] {
     isCompactSummary?: boolean
     compactMetadata?: { trigger?: unknown; preTokens?: unknown }
     message?: { content?: string | Block[] }
+    origin?: { kind?: unknown }
   }
   try {
     entry = JSON.parse(line)
@@ -208,15 +227,23 @@ function parseLineInner(line: string): PreviewItem[] {
 
   if (entry.type === 'user') {
     const content = entry.message?.content
+    // Measured on v2.1.332: a prompt carries `origin.kind` — 'human' for yours
+    // (typed, queued, an accepted suggestion), 'task-notification' for a
+    // background task's report. Older entries carry no origin and are yours.
+    const kind = entry.origin?.kind
+    const user = (text: string): PreviewItem =>
+      typeof kind === 'string' && kind !== 'human'
+        ? { kind: 'user', text, system: true }
+        : { kind: 'user', text }
     if (typeof content === 'string') {
       // Slash commands arrive wrapped in XML-ish tags; their stdout too.
       if (content.includes('<local-command-stdout>')) return []
       const command = content.match(/<command-name>([^<]*)<\/command-name>/)
       if (command) {
         const args = content.match(/<command-args>([^<]*)<\/command-args>/)?.[1] ?? ''
-        return [{ kind: 'user', text: `${command[1]} ${args}`.trim() }]
+        return [user(`${command[1]} ${args}`.trim())]
       }
-      return content.trim() ? [{ kind: 'user', text: content }] : []
+      return content.trim() ? [user(content)] : []
     }
     if (Array.isArray(content)) {
       // tool_result is agent mechanics, not conversation — drop it.
@@ -227,7 +254,7 @@ function parseLineInner(line: string): PreviewItem[] {
         )
         .filter(Boolean)
         .join('\n\n')
-      return text.trim() ? [{ kind: 'user', text }] : []
+      return text.trim() ? [user(text)] : []
     }
     return []
   }
@@ -245,7 +272,7 @@ function parseLineInner(line: string): PreviewItem[] {
       if (block?.type === 'text' && block.text?.trim()) {
         items.push({ kind: 'assistant', text: block.text })
       } else if (block?.type === 'tool_use') {
-        const code = codeItem(block.name, block.input)
+        const code = codeItem(block.name, block.input) ?? sentItem(block.name, block.input)
         if (code) items.push(code)
       }
     }

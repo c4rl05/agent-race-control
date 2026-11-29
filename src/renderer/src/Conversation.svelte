@@ -43,7 +43,8 @@
         const last = out[out.length - 1]
         if (last?.kind === 'compacted' && !last.text) last.text = item.text
         else out.push({ kind: 'compacted', label: compactLabel('', 0), text: item.text })
-      } else out.push(item)
+      } else if (item.kind !== 'sent') out.push(item)
+      // A sent file is the Links tab's (kickoff doc); the Preview doesn't draw it yet.
     }
     return out
   })

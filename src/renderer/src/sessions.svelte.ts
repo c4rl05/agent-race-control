@@ -475,6 +475,12 @@ export const ui = $state<{
   // The selected theme: a built-in's id or one of previewThemes'. It sets the
   // Preview, and the terminal and interface fonts (previewTheme.ts, ThemeApp).
   previewTheme: string
+  // The Links tab (kickoff doc): which of its two sections are folded, and
+  // whether Files hides background tasks' .output files. App-wide, not per
+  // session, and all off by default.
+  linksFoldWeb: boolean
+  linksFoldFiles: boolean
+  linksHideOutput: boolean
 }>({
   focused: null,
   mode: 'dark',
@@ -489,7 +495,10 @@ export const ui = $state<{
   cardWashRest: 0,
   cardEdge: 'none',
   cardDark: true,
-  previewTheme: TODAY_ID
+  previewTheme: TODAY_ID,
+  linksFoldWeb: false,
+  linksFoldFiles: false,
+  linksHideOutput: false
 })
 
 // ---- Preview themes (kickoff doc, "Preview themes") ----
@@ -1181,8 +1190,16 @@ export function unclearPreview(sessionId: string): void {
   delete previewCleared[sessionId]
 }
 
+// The Preview's My prompts (2026-11-29): only the prompts you typed, nothing the
+// agent said and nothing a background task sent. Per conversation and, like
+// Clear, not persisted.
+export const previewPromptsOnly = $state<Record<string, boolean>>({})
+
 export function visiblePreviewItems(sessionId: string): PreviewItem[] {
-  return (previewItems[sessionId] ?? []).slice(previewCleared[sessionId] ?? 0)
+  const items = (previewItems[sessionId] ?? []).slice(previewCleared[sessionId] ?? 0)
+  return previewPromptsOnly[sessionId]
+    ? items.filter((item) => item.kind === 'user' && !item.system)
+    : items
 }
 
 // Mirrors WorktreeEntry in src/main/git.ts (the renderer can't import from
@@ -1338,6 +1355,9 @@ export async function restoreState(): Promise<void> {
   ui.cardWashRest = oneOf(saved.cardWashRest, [0, 0.1, 0.5, 1], 0)
   ui.cardEdge = oneOf(saved.cardEdge, ['outline', 'none', 'tab'], 'none')
   ui.cardDark = saved.cardDark ?? true
+  ui.linksFoldWeb = saved.linksFoldWeb === true
+  ui.linksFoldFiles = saved.linksFoldFiles === true
+  ui.linksHideOutput = saved.linksHideOutput === true
   // Validated, not trusted: these values end up inside CSS (previewTheme.ts).
   previewThemes.push(...normalizeThemes(saved.previewThemes))
   ui.previewTheme = typeof saved.previewTheme === 'string' ? saved.previewTheme : TODAY_ID
@@ -1424,6 +1444,10 @@ export function snapshotState(): PersistedState {
     cardEdge: ui.cardEdge,
     cardDark: ui.cardDark,
     previewTheme: ui.previewTheme,
+    // Written only when on; off is the default.
+    linksFoldWeb: ui.linksFoldWeb || undefined,
+    linksFoldFiles: ui.linksFoldFiles || undefined,
+    linksHideOutput: ui.linksHideOutput || undefined,
     // Only when there are any — most files never carry one.
     previewThemes: previewThemes.length ? $state.snapshot(previewThemes) : undefined,
     towerWidth: ui.towerWidth,

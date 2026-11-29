@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { buildRows, extractMentions, localLabel, webLabel, type Mention } from './links'
+import {
+  buildRows,
+  extractMentions,
+  isTaskOutput,
+  localLabel,
+  timeLabel,
+  webLabel,
+  type LinkRow,
+  type Mention
+} from './links'
 
 const say = (text: string, kind = 'assistant'): { kind: string; text: string } => ({ kind, text })
 const targets = (text: string): string[] => extractMentions([say(text)]).map((m) => m.target)
@@ -175,10 +184,13 @@ describe('context', () => {
 })
 
 describe('buildRows', () => {
-  const local = (path: string): { path: string; isDir: boolean; runnable: boolean } => ({
+  const local = (
+    path: string
+  ): { path: string; isDir: boolean; runnable: boolean; mtime: number } => ({
     path,
     isDir: false,
-    runnable: false
+    runnable: false,
+    mtime: 0
   })
   const mentions = (text: string): Mention[] => extractMentions([say(text)])
 
@@ -265,5 +277,70 @@ describe('labels', () => {
       name: 'a.ts',
       rest: 'src'
     })
+  })
+})
+
+describe('files the agent sent', () => {
+  it('lists each path, with the caption as its line', () => {
+    const found = extractMentions([
+      { kind: 'sent', caption: 'Edit layout\n grid', files: ['~\\tmp\\clip-radius.png', 'b.txt'] }
+    ])
+    expect(found).toEqual([
+      {
+        kind: 'local',
+        target: '~\\tmp\\clip-radius.png',
+        who: 'assistant',
+        before: 'Sent ',
+        shown: 'clip-radius.png',
+        after: ': Edit layout grid'
+      },
+      {
+        kind: 'local',
+        target: 'b.txt',
+        who: 'assistant',
+        before: 'Sent ',
+        shown: 'b.txt',
+        after: ': Edit layout grid'
+      }
+    ])
+  })
+
+  it('needs no caption, and reads in order with the prose', () => {
+    const found = extractMentions([
+      { kind: 'assistant', text: 'see a/one.ts' },
+      { kind: 'sent', caption: '', files: ['a/two.png'] }
+    ])
+    expect(found.map((m) => m.target)).toEqual(['a/one.ts', 'a/two.png'])
+    expect(found[1].after).toBe('')
+  })
+})
+
+describe('isTaskOutput', () => {
+  const row = (path: string, isDir = false): LinkRow => ({
+    key: path,
+    target: path,
+    count: 1,
+    mention: extractMentions([{ kind: 'assistant', text: 'x.ts' }])[0],
+    local: { path, isDir, runnable: false, mtime: 0 }
+  })
+
+  it('is a task output file, and nothing else', () => {
+    expect(isTaskOutput(row('C:\\t\\tasks\\a43.output'))).toBe(true)
+    expect(isTaskOutput(row('C:\\t\\tasks\\A43.OUTPUT'))).toBe(true)
+    expect(isTaskOutput(row('C:\\t\\a.output.ts'))).toBe(false)
+    expect(isTaskOutput(row('C:\\t\\x.output', true))).toBe(false)
+    expect(isTaskOutput({ ...row('x'), local: null })).toBe(false)
+  })
+})
+
+describe('timeLabel', () => {
+  const at = (y: number, mo: number, d: number, h = 0, mi = 0): number =>
+    new Date(y, mo - 1, d, h, mi).getTime()
+  const now = at(2026, 11, 29, 18, 0)
+
+  it('shows the time today, the date this year, and the year before that', () => {
+    expect(timeLabel(at(2026, 11, 29, 9, 5), now, 'en-GB')).toBe('09:05')
+    expect(timeLabel(at(2026, 11, 28, 23, 59), now, 'en-GB')).toBe('28 Nov')
+    expect(timeLabel(at(2025, 11, 29, 9, 5), now, 'en-GB')).toBe('29 Nov 2025')
   })
 })

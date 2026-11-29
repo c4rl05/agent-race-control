@@ -198,11 +198,36 @@ function mentionsIn(text: string, who: Who): Mention[] {
 const cache = new Map<string, Mention[]>()
 const CACHE_MAX = 2000
 
-// Every mention in reading order. Only your prompts and the agent's prose: a
-// compaction summary restates them, and a file's listing is a code fence.
-export function extractMentions(items: { kind: string; text?: string }[]): Mention[] {
+// A file the agent sent you (SendUserFile): each path is a mention, and the
+// caption is its context.
+function sentMentions(caption: string, files: string[]): Mention[] {
+  const about = caption.replace(/\s+/g, ' ').trim()
+  return files.map((file) => ({
+    kind: 'local',
+    target: file,
+    who: 'assistant',
+    before: 'Sent ',
+    shown:
+      file
+        .split(/[\\/]+/)
+        .filter(Boolean)
+        .at(-1) ?? file,
+    after: about ? clipEnd(`: ${about}`) : ''
+  }))
+}
+
+// Every mention in reading order. Only your prompts, the agent's prose and the
+// files it sent you: a compaction summary restates them, and a file's listing
+// is a code fence.
+export function extractMentions(
+  items: { kind: string; text?: string; caption?: string; files?: string[] }[]
+): Mention[] {
   const out: Mention[] = []
   for (const item of items) {
+    if (item.kind === 'sent' && item.files?.length) {
+      out.push(...sentMentions(item.caption ?? '', item.files))
+      continue
+    }
     if ((item.kind !== 'user' && item.kind !== 'assistant') || !item.text) continue
     const key = `${item.kind}\0${item.text}`
     let found = cache.get(key)
@@ -220,6 +245,8 @@ export interface LocalTarget {
   path: string
   isDir: boolean
   runnable: boolean
+  // Last modified, epoch ms.
+  mtime: number
 }
 
 export interface LinkRow {
@@ -251,6 +278,26 @@ export function buildRows(
   }
   const all = [...rows.values()]
   return { web: all.filter((r) => !r.local), files: all.filter((r) => r.local) }
+}
+
+// A background task's output file (…\tasks\<id>.output), which every task
+// notification names. The Files section can hide them.
+export const isTaskOutput = (row: LinkRow): boolean =>
+  !!row.local && !row.local.isDir && /\.output$/i.test(row.local.path)
+
+// A file row's modified time: the time if it's today, else the date, with the
+// year only when it isn't this one.
+export function timeLabel(mtime: number, now: number, locale?: string): string {
+  const when = new Date(mtime)
+  const today = new Date(now)
+  if (when.toDateString() === today.toDateString()) {
+    return when.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
+  }
+  return when.toLocaleDateString(locale, {
+    day: 'numeric',
+    month: 'short',
+    ...(when.getFullYear() === today.getFullYear() ? {} : { year: 'numeric' })
+  })
 }
 
 // A web row's title. The host comes from the parsed URL, never the text as

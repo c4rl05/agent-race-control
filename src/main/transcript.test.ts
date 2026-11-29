@@ -64,6 +64,40 @@ describe('parseLine', () => {
     ])
   })
 
+  it('marks a prompt you did not type, and trusts yours and old unmarked ones', () => {
+    const say = (origin: unknown): PreviewItem[] =>
+      parseLine(line({ type: 'user', origin, message: { content: 'x' } }))
+    expect(say({ kind: 'task-notification' })).toEqual([{ kind: 'user', text: 'x', system: true }])
+    expect(say({ kind: 'human' })).toEqual([{ kind: 'user', text: 'x' }])
+    expect(say(undefined)).toEqual([{ kind: 'user', text: 'x' }])
+    expect(
+      parseLine(
+        line({
+          type: 'user',
+          origin: { kind: 'task-notification' },
+          message: { content: [{ type: 'text', text: 'y' }] }
+        })
+      )
+    ).toEqual([{ kind: 'user', text: 'y', system: true }])
+  })
+
+  it('keeps the files SendUserFile sends, with the caption, and only strings', () => {
+    const send = (input: unknown): PreviewItem[] =>
+      parseLine(
+        line({
+          type: 'assistant',
+          message: { content: [{ type: 'tool_use', name: 'SendUserFile', input }] }
+        })
+      )
+    expect(send({ files: ['C:\\t\\a.png', 7, ''], caption: 'the grid' })).toEqual([
+      { kind: 'sent', caption: 'the grid', files: ['C:\\t\\a.png'] }
+    ])
+    expect(send({ files: ['a.png'] })).toEqual([{ kind: 'sent', caption: '', files: ['a.png'] }])
+    expect(send({ files: [] })).toEqual([])
+    expect(send({ files: 'a.png' })).toEqual([])
+    expect(send(null)).toEqual([])
+  })
+
   it('unwraps slash commands and drops their stdout', () => {
     const command = '<command-name>/rename</command-name><command-args>db work</command-args>'
     expect(parseLine(line({ type: 'user', message: { content: command } }))).toEqual([

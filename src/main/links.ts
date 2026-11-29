@@ -86,6 +86,8 @@ export interface LocalTarget {
   path: string
   isDir: boolean
   runnable: boolean
+  // Last modified, epoch ms.
+  mtime: number
 }
 
 // Null for anything that isn't an existing file or folder, which also rules out
@@ -96,7 +98,12 @@ async function inspect(cwd: string, raw: string): Promise<LocalTarget | null> {
   try {
     const info = await stat(path)
     if (!info.isFile() && !info.isDirectory()) return null
-    return { path, isDir: info.isDirectory(), runnable: isRunnable(path) }
+    return {
+      path,
+      isDir: info.isDirectory(),
+      runnable: isRunnable(path),
+      mtime: info.mtimeMs
+    }
   } catch {
     return null
   }

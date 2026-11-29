@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte'
   import Conversation from './Conversation.svelte'
-  import { previewCleared, visiblePreviewItems } from './sessions.svelte'
+  import { previewCleared, previewPromptsOnly, visiblePreviewItems } from './sessions.svelte'
   import type { Look } from './previewTheme'
 
   // Read-only conversation preview: a pure view of the per-session item
@@ -20,7 +20,9 @@
     mode,
     find,
     findEpoch,
-    onFindClose
+    onFindClose,
+    closeCodeEpoch,
+    onOpenCode
   }: {
     sessionId: string
     cwd: string
@@ -34,11 +36,16 @@
     find: boolean
     findEpoch: number
     onFindClose: () => void
+    // Close code: a bump folds every open code block; the count of open ones
+    // goes back so the tab row can light the button.
+    closeCodeEpoch: number
+    onOpenCode: (count: number) => void
   } = $props()
 
   // Everything since the last Clear (sessions.svelte.ts, previewCleared).
   const items = $derived(visiblePreviewItems(sessionId))
   const cleared = $derived(previewCleared[sessionId] !== undefined)
+  const promptsOnly = $derived(!!previewPromptsOnly[sessionId])
   let scroller: HTMLDivElement
 
   // Auto-scroll to the live tail unless the user has scrolled up to read.
@@ -205,6 +212,38 @@
     if (find) void tick().then(() => input?.select())
   })
 
+  // ---- Close code (2026-11-29): fold every file block the reader opened. The
+  // blocks are native <details> that start folded (markdown.ts), so App only
+  // needs to know whether any is open, to light the button, and to say when.
+  const OPEN_CODE = 'details.file[open]'
+  function countOpen(): void {
+    onOpenCode(scroller?.querySelectorAll(OPEN_CODE).length ?? 0)
+  }
+
+  $effect(() => {
+    // `toggle` doesn't bubble, so listen in the capture phase.
+    scroller.addEventListener('toggle', countOpen, true)
+    return () => {
+      scroller.removeEventListener('toggle', countOpen, true)
+      onOpenCode(0)
+    }
+  })
+
+  // The rendered set changes under Clear, My prompts and a new conversation.
+  $effect(() => {
+    void items
+    void tick().then(countOpen)
+  })
+
+  $effect(() => {
+    if (!closeCodeEpoch) return
+    untrack(() => {
+      for (const block of scroller.querySelectorAll<HTMLDetailsElement>(OPEN_CODE)) {
+        block.open = false
+      }
+    })
+  })
+
   // Highlights are document-wide; take ours with us.
   $effect(() => () => {
     if ('highlights' in CSS) {
@@ -218,7 +257,11 @@
   <div class="preview" bind:this={scroller} onscroll={onScroll}>
     {#if items.length === 0}
       <div class="empty">
-        {cleared ? 'Cleared. What comes next shows here.' : 'No conversation yet.'}
+        {promptsOnly
+          ? 'No prompts yet.'
+          : cleared
+            ? 'Cleared. What comes next shows here.'
+            : 'No conversation yet.'}
       </div>
     {:else}
       <Conversation {items} {look} {mode} />

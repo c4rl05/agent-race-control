@@ -8,6 +8,7 @@ import {
   previewItems,
   applyPreviewItems,
   previewCleared,
+  previewPromptsOnly,
   clearPreview,
   unclearPreview,
   visiblePreviewItems,
@@ -886,6 +887,34 @@ describe('clearPreview', () => {
     expect(visiblePreviewItems('r')).toEqual([])
     applyPreviewItems('r', [all[1]], false)
     expect(visiblePreviewItems('r')).toEqual([all[1]])
+  })
+
+  it('My prompts keeps only what you typed, after the clear, per conversation', () => {
+    applyPreviewItems(
+      'p',
+      [
+        { kind: 'user', text: 'old' },
+        { kind: 'assistant', text: 'reply' }
+      ],
+      true
+    )
+    clearPreview('p')
+    applyPreviewItems(
+      'p',
+      [
+        { kind: 'user', text: 'mine' },
+        { kind: 'user', text: 'task done', system: true },
+        { kind: 'assistant', text: 'reply' },
+        { kind: 'compact', trigger: 'auto', tokens: 1 }
+      ],
+      false
+    )
+    previewPromptsOnly['p'] = true
+    expect(visiblePreviewItems('p')).toEqual([{ kind: 'user', text: 'mine' }])
+    applyPreviewItems('q', [{ kind: 'assistant', text: 'reply' }], true)
+    expect(visiblePreviewItems('q')).toHaveLength(1)
+    delete previewPromptsOnly['p']
+    expect(visiblePreviewItems('p')).toHaveLength(4)
   })
 
   it('clearing an unseen conversation marks zero, and marks are per conversation', () => {
